@@ -204,7 +204,7 @@ const PAD_WORLD = 1077;
 
 // A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
 async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
-  const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   const wc = quiet.webContents;
   wc.setAudioMuted(true);
   quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
@@ -254,8 +254,9 @@ export class ClaudePage {
       const audioOnly = permission === 'media' && 'mediaTypes' in details && (details.mediaTypes ?? []).every((t) => t === 'audio');
       done(permission === 'clipboard-sanitized-write' || audioOnly);
     });
+    // Not slowed while hidden: it works out of sight until it's on the session (conceal/reveal).
     const view = new WebContentsView({
-      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
     });
     const wc = view.webContents;
     wc.setWindowOpenHandler(({ url }) => {
