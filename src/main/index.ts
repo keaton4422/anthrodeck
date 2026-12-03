@@ -214,6 +214,7 @@ function page(): ClaudePage | null {
       remembered: () => store.get('claudePages', {}) as Record<string, string>,
       remember: (ref, url) => store.set('claudePages', { ...(store.get('claudePages', {}) as Record<string, string>), [ref]: url }),
       onClose: () => win.webContents.send('claude:closed'),
+      onTyping: () => openKeyboard(),
     });
     win.on('closed', () => { claudePage = null; });
   }
@@ -230,6 +231,9 @@ ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {
   else mainWindow?.webContents.send('claude:closed');
 });
 ipcMain.on('claude:place', (_, b: Bounds) => claudePage?.place(whole(b)));
+// A new task on one of the pilot's computers, in a folder it offers over Remote Control.
+ipcMain.handle('claude:envs', () => page()?.environments() ?? []);
+ipcMain.handle('claude:new-task', (_, env: string, b: Bounds) => { if (typeof env === 'string' && env) page()?.newTask(env, whole(b)); });
 // The sessions Home lists: their claude.ai addresses learned ahead, so opening one goes straight there.
 ipcMain.on('claude:learn', (_, list: unknown) => {
   if (!Array.isArray(list)) return;

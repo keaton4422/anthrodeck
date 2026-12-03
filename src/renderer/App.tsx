@@ -81,7 +81,7 @@ export default function App() {
   // Signing in from Settings (Claude Code, or claude.ai alone): the same page, with no session;
   // back to Settings after.
   const closeRc = useCallback(() => {
-    setRcOpen((open) => { if (open?.ref === '') setShowSettings(true); return null; });
+    setRcOpen((open) => { if (open?.ref === '' && !open.env) setShowSettings(true); return null; });
   }, []);
   // B or Escape in the page itself, or signed in, comes back the same way B here does.
   useEffect(() => window.electronAPI.onClaudeClosed(closeRc), [closeRc]);
@@ -1069,6 +1069,7 @@ export default function App() {
           onOpenFolder={(machine) => setFolderPick({ machine, onPick: (p) => { setFolderPick(null); void startSession(p, machine); } })}
           onOpenLive={setLiveOpen}
           onOpenRc={setRcOpen}
+          onNewTask={(env) => setRcOpen({ ref: '', name: `New task in ${env}`, status: 'idle', env })}
         />
       ) : (
         <>

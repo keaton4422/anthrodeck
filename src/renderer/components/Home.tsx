@@ -38,6 +38,7 @@ interface Props {
   onOpenFolder: (machine: Machine) => void;
   onOpenLive: (s: LiveSession) => void;
   onOpenRc: (s: RcSession) => void;     // its own claude.ai page
+  onNewTask: (env: string) => void;     // a new session in a folder a computer offers over Remote Control
 }
 
 type Item =
@@ -49,7 +50,8 @@ type Item =
   | { kind: 'open' }
   | { kind: 'back' }
   | { kind: 'new'; cwd: string; name: string }
-  | { kind: 'session'; session: SessionCard };
+  | { kind: 'session'; session: SessionCard }
+  | { kind: 'task'; env: string };
 
 // Home remounts each time the pilot comes back to it. The last listings show at once while the
 // shown computer is read again; the other one only feeds the readout's totals, so it's read again
@@ -58,10 +60,11 @@ const wallCache: Partial<Record<Machine, { wall: PitWall; at: number }>> = {};
 const OTHER_FRESH_MS = 60_000;
 // Every Remote Control session on the account (main/rcSessions.ts), kept between visits.
 let rcCache: RcSession[] = [];
+let envCache: string[] = [];
 const RC_EVERY_MS = 30_000;
 
 const Home = forwardRef<HomeNav, Props>(function Home(
-  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc }, ref,
+  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask }, ref,
 ) {
   // Both computers' projects: the shown one drives the columns, both feed the readout.
   const [walls, setWalls] = useState<Record<Machine, PitWall | null>>(
@@ -118,6 +121,15 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     const off = window.electronAPI.onRcDone(() => void get());
     return () => { on = false; window.clearInterval(id); off(); };
   }, []);
+  // Folders the pilot's computers offer for new tasks over Remote Control (claude.ai's own list).
+  const [envs, setEnvs] = useState<string[]>(envCache);
+  useEffect(() => {
+    let on = true;
+    const get = () => window.electronAPI.claudeEnvs().then((e) => { if (on) { envCache = e; setEnvs(e); } }).catch(() => {});
+    void get();
+    const id = window.setInterval(() => void get(), RC_EVERY_MS);
+    return () => { on = false; window.clearInterval(id); };
+  }, []);
   const rc = useMemo(() => {
     const here = new Set((live?.state?.live ?? []).map((l) => l.name).filter(Boolean));
     const list = rcList.filter((r) => !here.has(r.name));
@@ -144,9 +156,10 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     { kind: 'new', cwd: shownProject.cwd, name: shownProject.name } as Item,
     ...shownProject.sessions.map((session) => ({ kind: 'session', session } as Item)),
   ] : [
+    ...envs.map((env) => ({ kind: 'task', env } as Item)),
     ...projects.map((project) => ({ kind: 'project', project } as Item)),
     { kind: 'open' } as Item,
-  ], [shownProject, projects]);
+  ], [shownProject, projects, envs]);
 
   const columns = [left, right];
 
@@ -165,13 +178,14 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     }
     else if (item.kind === 'live') onOpenLive(item.entry.session);
     else if (item.kind === 'rc') onOpenRc(item.session);
+    else if (item.kind === 'task') onNewTask(item.env);
     else if (item.kind === 'calm') { setCol(1); setRow((r) => [r[0], 0]); }
     else if (item.kind === 'project') { setDrilled(item.project.cwd); setCol(1); setRow((r) => [r[0], 0]); }
     else if (item.kind === 'back') {
       const at = projects.findIndex((p) => p.cwd === drilled);
       setDrilled(null); setCol(1); setRow((r) => [r[0], Math.max(0, at)]);
     }
-  }, [onContinue, onOpenFolder, onNew, onResume, onOpenLive, onOpenRc, machine, wall, live, projects, drilled]);
+  }, [onContinue, onOpenFolder, onNew, onResume, onOpenLive, onOpenRc, onNewTask, machine, wall, live, projects, drilled]);
 
   const touched = useRef(false);
   const stateRef = useRef({ col, row, columns });
@@ -318,6 +332,14 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                     {isOpen(p.cwd) && <Tag>open</Tag>}
                   </div>
                   <GitLine project={p} />
+                </Row>
+              );
+            }
+            if (item.kind === 'task') {
+              return (
+                <Row key={`task-${item.env}`} focused={focused} accent onClick={go}>
+                  <Title>＋ New task in {item.env}</Title>
+                  <Sub>On your computer, over Remote Control</Sub>
                 </Row>
               );
             }

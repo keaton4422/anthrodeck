@@ -76,6 +76,31 @@ const TIDY_JS = `(() => {
   if (rail && rail.getAttribute('aria-pressed') === 'true') rail.click();
   return !!label('Show sidebar');
 })()`;
+// claude.ai's new-session page: the folders computers offer over Remote Control (`claude
+// remote-control` in a folder), as named in its Environment menu, which lists them as "<name>,
+// 0 of 32 sessions"; and picking one of them there.
+const ENV_MENU_JS = `const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const button = () => [...document.querySelectorAll('button[aria-label^="Environment:"]')].find((b) => b.offsetParent);
+  for (let i = 0; i < 30 && !button(); i++) await w(300);
+  if (!button()) return null;
+  button().click();
+  await w(1200);
+  const items = [...document.querySelectorAll('[role=menuitemradio]')].filter((e) => e.offsetParent && /\\bof \\d+ sessions\\b/.test(e.innerText || ''));
+  const name = (e) => (e.innerText || '').split('\\n').map((t) => t.trim()).find(Boolean) || '';`;
+export const ENVS_JS = `(async () => {
+  ${ENV_MENU_JS}
+  const names = items.map(name).filter(Boolean);
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  return names;
+})()`;
+export const pickEnvJs = (env: string) => `(async () => {
+  ${ENV_MENU_JS}
+  const item = items.find((e) => name(e) === ${JSON.stringify(env)});
+  if (!item) { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return null; }
+  item.click();
+  await w(600);
+  return button()?.getAttribute('aria-label') ?? null;
+})()`;
 const FOCUS_BOX_JS = `(() => {
   const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter((e) => e.offsetParent);
   const box = boxes[boxes.length - 1];
@@ -177,15 +202,32 @@ function watchPad(wc: WebContents, onPress: (p: PadPress) => void): void {
 }
 const PAD_WORLD = 1077;
 
+// A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
+async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
+  const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const wc = quiet.webContents;
+  wc.setAudioMuted(true);
+  quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+  try {
+    await wc.loadURL(CLAUDE_CODE_URL).catch(() => {});
+    return await read(wc);
+  } catch {
+    return null;
+  } finally {
+    wc.close();
+  }
+}
+
 export interface ClaudePageDeps {
   remembered: () => Record<string, string>;          // session ref → its claude.ai address
   remember: (ref: string, url: string) => void;
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
+  onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
 }
 
 // What the page is open for: a session (found by name once signed in), signing in to claude.ai
 // alone (null), or Claude Code's own sign-in ('engine', main/claudeLogin.ts).
-type Target = { ref: string; name: string; found: boolean } | null | 'engine';
+type Target = { ref: string; name: string; found: boolean } | { env: string; picked: boolean } | null | 'engine';
 
 export class ClaudePage {
   private view: WebContentsView | null = null;
@@ -200,6 +242,7 @@ export class ClaudePage {
   private covered = false;
   private readyTimer: NodeJS.Timeout | null = null;
   private learnedAt = 0;
+  private envs: { names: string[]; at: number } | null = null;
 
   constructor(private win: BrowserWindow, private deps: ClaudePageDeps) {}
 
@@ -255,6 +298,7 @@ export class ClaudePage {
       const t = this.target;
       if (t === 'engine' || !pastSignIn(url)) { this.reveal(); return; }   // signing in: the pilot's to see
       if (!t) this.deps.onClose();
+      else if ('env' in t) { if (!t.picked && new URL(url).pathname === '/code') void this.pickEnv(this.finding, t); }
       else if (!t.found) void this.find(this.finding, t);
     };
     wc.on('did-navigate', arrived);
@@ -362,12 +406,7 @@ export class ClaudePage {
     const missing = sessions.filter((x) => x.ref && x.name && !known[x.ref]);
     if (!missing.length || Date.now() - this.learnedAt < LEARN_EVERY_MS || !(await this.signedIn())) return;
     this.learnedAt = Date.now();
-    const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    const wc = quiet.webContents;
-    wc.setAudioMuted(true);
-    quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
-    try {
-      await wc.loadURL(CLAUDE_CODE_URL).catch(() => {});
+    await quietly(async (wc) => {
       const until = Date.now() + FIND_MS;
       let left = missing;
       while (left.length && Date.now() < until && pastSignIn(wc.getURL())) {
@@ -379,9 +418,40 @@ export class ClaudePage {
         });
         if (left.length) await new Promise((r) => setTimeout(r, 800));
       }
-    } finally {
-      wc.close();
-    }
+    });
+  }
+
+  // The folders a new task can start in on the pilot's computers, from claude.ai's own menu in a
+  // page nobody sees (for Home's New task rows). Kept a few minutes.
+  async environments(): Promise<string[]> {
+    if (this.envs && Date.now() - this.envs.at < LEARN_EVERY_MS) return this.envs.names;
+    if (!(await this.signedIn())) return [];
+    const names = await quietly(async (wc) => {
+      if (!pastSignIn(wc.getURL())) return null;
+      return (await wc.executeJavaScript(ENVS_JS).catch(() => null)) as string[] | null;
+    });
+    if (names) this.envs = { names: [...new Set(names)], at: Date.now() };
+    return this.envs?.names ?? [];
+  }
+
+  // A new task in one of those folders: claude.ai's new-session page with the folder picked and the
+  // cursor in its box, shown once that's done. Sending it turns the page into that session's.
+  newTask(env: string, space: Rectangle): void {
+    const view = this.show(space);
+    this.target = { env, picked: false };
+    this.conceal();
+    void view.webContents.loadURL(CLAUDE_CODE_URL).catch(() => {});
+  }
+
+  private async pickEnv(finding: number, t: { env: string; picked: boolean }): Promise<void> {
+    const wc = this.view?.webContents;
+    if (!wc) return;
+    t.picked = true;
+    await wc.executeJavaScript(pickEnvJs(t.env)).catch(() => null);
+    if (finding !== this.finding) return;
+    await this.focusBox();
+    this.reveal();
+    this.deps.onTyping?.();
   }
 
   hide(): void {
@@ -420,7 +490,7 @@ export class ClaudePage {
 
   // claude.ai's session list draws after the page loads (and only once signed in), so look a few
   // times. Not found: the list stays up for the pilot to pick from.
-  private async find(finding: number, t: Exclude<Target, null | 'engine'>): Promise<void> {
+  private async find(finding: number, t: { ref: string; name: string; found: boolean }): Promise<void> {
     const wc = this.view?.webContents;
     if (!wc || this.searching) return;
     this.searching = true;
