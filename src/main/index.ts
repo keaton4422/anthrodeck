@@ -225,7 +225,8 @@ ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds) => page(
 // Claude Code's own sign-in on the same page (main/claudeLogin.ts).
 ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {
   const engine = locateEngine((store.get('enginePath', '') as string) || null, defaultLocateDeps(app.isPackaged ? null : app.getAppPath()));
-  if (engine) page()?.signInEngine(engine.path, whole(b));
+  // Signed in: the Deck's Remote Control session started without a sign-in starts over (bridge.ts).
+  if (engine) page()?.signInEngine(engine.path, whole(b), (ok) => { if (ok) liveEvents.emit('signed-in'); });
   else mainWindow?.webContents.send('claude:closed');
 });
 ipcMain.on('claude:place', (_, b: Bounds) => claudePage?.place(whole(b)));

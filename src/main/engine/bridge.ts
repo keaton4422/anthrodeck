@@ -127,6 +127,8 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     }
     return rc;
   };
+  // Claude Code just signed in here: a Remote Control session started before that never connects.
+  liveEvents.on('signed-in', () => { if (rc) void rc.restart().catch(() => {}); else void deckRc()?.start().catch(() => {}); });
   // Started with the app on the Deck, so the AnthroDeck plugin on the pilot's computers can find
   // it (not on a desktop: two sessions named anthrodeck-deck would split the plugin's messages).
   if (process.platform === 'linux') {

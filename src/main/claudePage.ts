@@ -279,14 +279,15 @@ export class ClaudePage {
 
   // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
   // done, signed in or not.
-  signInEngine(bin: string, space: Rectangle): void {
+  signInEngine(bin: string, space: Rectangle, onDone?: (ok: boolean) => void): void {
     const view = this.show(space);
     this.target = 'engine';
     void view.webContents.loadURL('about:blank').catch(() => {});
     view.webContents.focus();
     const run = runLogin(bin, (url) => { if (this.login === run) void view.webContents.loadURL(url).catch(() => {}); });
     this.login = run;
-    void run.done.then(() => {
+    void run.done.then((ok) => {
+      onDone?.(ok);
       if (this.login !== run) return;
       this.login = null;
       this.deps.onClose();

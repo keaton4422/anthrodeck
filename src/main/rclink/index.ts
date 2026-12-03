@@ -146,6 +146,14 @@ export class DeckRc {
     this.flush();
   }
 
+  // Starts the session over: one started before Claude Code was signed in never connects.
+  async restart(): Promise<void> {
+    if (this.stopped) return;
+    this.child?.kill('SIGTERM');
+    this.child = null;
+    await this.start();
+  }
+
   stop(): void {
     this.stopped = true;
     for (const ch of this.channels.values()) ch.kill();
