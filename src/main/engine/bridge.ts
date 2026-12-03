@@ -18,7 +18,7 @@ import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-ag
 import fs from 'fs';
 import type Store from 'electron-store';
 import { normalizeDriveMode, resolveEngineSettings } from './config';
-import { defaultLocateDeps, engineVersion, INSTALL_COMMAND, locateEngine, readClaudeSignIn } from './locate';
+import { authStatus, defaultLocateDeps, engineVersion, INSTALL_COMMAND, locateEngine, readClaudeSignIn } from './locate';
 import path from 'path';
 import { EngineSession, type CockpitPort, type EngineEvent } from './session';
 import { mergePlanUsage, type PlanUsage } from './translate';
@@ -466,9 +466,14 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       version: engine ? await engineVersion(engine.path) : null,
       installCommand: INSTALL_COMMAND,
       hasApiKey: !!store.get('apiKey', ''),
-      claude: readClaudeSignIn((() => {
-        try { return fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'); } catch { return null; }
-      })()),
+      claude: await (async () => {
+        const named = readClaudeSignIn((() => {
+          try { return fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'); } catch { return null; }
+        })());
+        // Claude Code's own word on whether it's signed in; the file only when it can't say.
+        const live = engine ? await authStatus(engine.path) : null;
+        return live === false ? { signedIn: false, email: named.email, org: named.org } : named;
+      })(),
     };
   });
 

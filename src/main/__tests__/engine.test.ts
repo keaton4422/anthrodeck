@@ -6,7 +6,7 @@ import {
   parseConfidence,
   resolveEngineSettings,
 } from '../engine/config';
-import { candidatePaths, locateEngine, readClaudeSignIn, type LocateDeps } from '../engine/locate';
+import { candidatePaths, locateEngine, parseAuthStatus, readClaudeSignIn, type LocateDeps } from '../engine/locate';
 import { displayPath, milestoneFor, proposedContent, SectorBoard, toolLabel } from '../engine/tools';
 import { mergePlanUsage, newTranslateState, planUsageFrom, translate } from '../engine/translate';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -279,5 +279,14 @@ describe('readClaudeSignIn', () => {
     expect(readClaudeSignIn(JSON.stringify({ numStartups: 3 })).signedIn).toBe(false);
     expect(readClaudeSignIn(null).signedIn).toBe(false);
     expect(readClaudeSignIn('{not json').signedIn).toBe(false);
+  });
+});
+
+describe('whether Claude Code is signed in', () => {
+  it('takes Claude Code\'s own answer, and nothing from what isn\'t one', () => {
+    expect(parseAuthStatus('{"loggedIn": false, "authMethod": "none"}')).toBe(false);
+    expect(parseAuthStatus('{"loggedIn": true, "authMethod": "claude.ai"}')).toBe(true);
+    expect(parseAuthStatus('error: unknown command')).toBeNull();
+    expect(parseAuthStatus('{"authMethod": "none"}')).toBeNull();
   });
 });
