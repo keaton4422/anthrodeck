@@ -18,7 +18,7 @@ import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-ag
 import fs from 'fs';
 import type Store from 'electron-store';
 import { normalizeDriveMode, resolveEngineSettings } from './config';
-import { defaultLocateDeps, engineVersion, INSTALL_COMMAND, locateEngine, readClaudeSignIn } from './locate';
+import { authStatus, defaultLocateDeps, engineVersion, INSTALL_COMMAND, locateEngine, readClaudeSignIn } from './locate';
 import path from 'path';
 import { EngineSession, type CockpitPort, type EngineEvent } from './session';
 import { mergePlanUsage, type PlanUsage } from './translate';
@@ -127,6 +127,8 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     }
     return rc;
   };
+  // Claude Code just signed in here: a Remote Control session started before that never connects.
+  liveEvents.on('signed-in', () => { if (rc) void rc.restart().catch(() => {}); else void deckRc()?.start().catch(() => {}); });
   // Started with the app on the Deck, so the AnthroDeck plugin on the pilot's computers can find
   // it (not on a desktop: two sessions named anthrodeck-deck would split the plugin's messages).
   if (process.platform === 'linux') {
@@ -466,9 +468,14 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       version: engine ? await engineVersion(engine.path) : null,
       installCommand: INSTALL_COMMAND,
       hasApiKey: !!store.get('apiKey', ''),
-      claude: readClaudeSignIn((() => {
-        try { return fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'); } catch { return null; }
-      })()),
+      claude: await (async () => {
+        const named = readClaudeSignIn((() => {
+          try { return fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'); } catch { return null; }
+        })());
+        // Claude Code's own word on whether it's signed in; the file only when it can't say.
+        const live = engine ? await authStatus(engine.path) : null;
+        return live === false ? { signedIn: false, email: named.email, org: named.org } : named;
+      })(),
     };
   });
 
