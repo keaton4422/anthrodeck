@@ -259,6 +259,13 @@ export function SettingsPanel({
               )}
             </div>
             <p style={{ ...hintStyle, marginBottom: 10 }}>
+              To start new tasks in a folder from Home, run this in that folder on its computer, and keep it running:
+            </p>
+            <code style={{
+              display: 'block', background: '#242424', border: '1px solid #3A3A3A', borderRadius: 8, padding: '12px 14px', marginBottom: 18,
+              color: '#ECECEC', fontSize: 14, fontFamily: 'JetBrains Mono, Consolas, monospace', userSelect: 'all',
+            }}>claude remote-control --spawn worktree</code>
+            <p style={{ ...hintStyle, marginBottom: 10 }}>
               Optional: to answer a session&apos;s prompts on cards here and hear when it finishes, even mid-game,
               add the AnthroDeck plugin to Claude Code on that computer, once:
             </p>

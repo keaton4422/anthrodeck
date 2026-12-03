@@ -13,7 +13,8 @@ import { settlePad } from '../lib/shown';
 // it (the page reads those itself, main/claudePage.ts); the touchscreen works the page.
 
 // `engine`: Claude Code's own sign-in on this page instead of a session (main/claudeLogin.ts).
-export type PageFor = RcSession & { engine?: boolean };
+// `env`: a new task in that folder on one of the pilot's computers (claude.ai's new session page).
+export type PageFor = RcSession & { engine?: boolean; env?: string };
 
 interface Props {
   session: PageFor;
@@ -32,11 +33,12 @@ export function ClaudePage({ session, covered, onBack }: Props) {
       return { x: r.left, y: r.top, width: r.width, height: r.height };
     };
     if (session.engine) void window.electronAPI.claudeEngineSignIn(rect());
+    else if (session.env) void window.electronAPI.claudeNewTask(session.env, rect());
     else void window.electronAPI.claudeOpen(session.ref, session.name, rect());
     const ro = new ResizeObserver(() => window.electronAPI.claudePlace(rect()));
     ro.observe(el);
     return () => { ro.disconnect(); window.electronAPI.claudeHide(); settlePad(); };
-  }, [session.ref, session.name, session.engine]);
+  }, [session.ref, session.name, session.engine, session.env]);
   useEffect(() => { window.electronAPI.claudeShown(!covered); }, [covered]);
 
   return (
@@ -45,7 +47,9 @@ export function ClaudePage({ session, covered, onBack }: Props) {
         <div style={{ minWidth: 0, flex: 1, fontSize: 15, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {session.name}
           <span style={{ fontSize: 12, color: C.dim, marginLeft: 10 }}>
-            {session.ref ? 'claude.ai · on another computer' : 'once, with your Claude account; back to Settings after'}
+            {session.ref ? 'claude.ai · on another computer'
+              : session.env ? 'claude.ai · say what to do, then send'
+                : 'once, with your Claude account; back to Settings after'}
           </span>
         </div>
         <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}><Glyph b="A" /> Answer</div>
@@ -57,7 +61,7 @@ export function ClaudePage({ session, covered, onBack }: Props) {
       </div>
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#262624' }}>
-        <span style={{ fontSize: 15, color: C.dim }}>{session.ref ? `Opening ${session.name}…` : ''}</span>
+        <span style={{ fontSize: 15, color: C.dim }}>{session.ref || session.env ? `Opening ${session.name}…` : ''}</span>
       </div>
     </div>
   );

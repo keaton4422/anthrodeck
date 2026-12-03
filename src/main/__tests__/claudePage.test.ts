@@ -64,6 +64,14 @@ describe('the controller script in the page', () => {
     expect(PAD_JS).toContain(String.raw`/^(Deny|Reject|Decline)\b/`);
     expect(PAD_JS).toContain(String.raw`split('\n')`);
   });
+
+  it('reads and picks claude.ai\'s folders for a new task with JavaScript the page can run', async () => {
+    const { ENVS_JS, pickEnvJs } = await import('../claudePage');
+    expect(() => new Function(`return ${ENVS_JS}`)).not.toThrow();
+    expect(() => new Function(`return ${pickEnvJs('led "window"')}`)).not.toThrow();
+    expect(ENVS_JS).toContain(String.raw`/\bof \d+ sessions\b/`);
+    expect(pickEnvJs('led-window')).toContain('"led-window"');
+  });
 });
 
 describe('the page\'s place and sign-in', () => {
