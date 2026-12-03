@@ -84,8 +84,9 @@ const ENV_MENU_JS = `const w = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 30 && !button(); i++) await w(300);
   if (!button()) return null;
   button().click();
-  await w(1200);
-  const items = [...document.querySelectorAll('[role=menuitemradio]')].filter((e) => e.offsetParent && /\\bof \\d+ sessions\\b/.test(e.innerText || ''));
+  const offered = () => [...document.querySelectorAll('[role=menuitemradio]')].filter((e) => e.offsetParent && /\\bof \\d+ sessions\\b/.test(e.innerText || ''));
+  for (let i = 0; i < 30 && !offered().length; i++) await w(100);
+  const items = offered();
   const name = (e) => (e.innerText || '').split('\\n').map((t) => t.trim()).find(Boolean) || '';`;
 export const ENVS_JS = `(async () => {
   ${ENV_MENU_JS}
@@ -98,7 +99,7 @@ export const pickEnvJs = (env: string) => `(async () => {
   const item = items.find((e) => name(e) === ${JSON.stringify(env)});
   if (!item) { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return null; }
   item.click();
-  await w(600);
+  await w(250);
   return button()?.getAttribute('aria-label') ?? null;
 })()`;
 const FOCUS_BOX_JS = `(() => {
