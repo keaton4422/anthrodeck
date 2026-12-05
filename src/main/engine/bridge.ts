@@ -423,7 +423,13 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
   ipcMain.handle('remote:get', () => remoteTarget());
   ipcMain.handle('remote:set', (_e, host: string | null, away?: string | null) => {
     const h = host?.trim();
-    if (!h) { store.set('remote', null); relink(); return null; }
+    if (!h) {
+      store.set('remote', null);
+      // A project that was on that computer goes with it: nothing here can reach it now.
+      if (store.get('projectHost', null)) { store.set('projectPath', null); store.set('projectHost', null); }
+      relink();
+      return null;
+    }
     remoteClaude.delete(h);
     store.set('remote', { host: h, label: defaultLabel(h), away: away?.trim() || null });
     applyAddresses();

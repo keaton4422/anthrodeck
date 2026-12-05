@@ -253,7 +253,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
 
       <div style={{ flex: 1, display: 'grid', gridTemplateColumns: calm ? 'minmax(0, 4fr) minmax(0, 8fr)' : 'minmax(0, 7fr) minmax(0, 5fr)', gap: 22, minHeight: 0 }}>
         {/* The queue */}
-        <Column title={`YOUR SESSIONS${remote ? ` · ${remote.label.toUpperCase()}, THIS DECK` : ''}${rc.busy.length + rc.idle.length ? ' AND OTHER COMPUTERS' : ''}`}>
+        <Column title="YOUR SESSIONS">
           {left.map((item, i) => {
             const focused = isFocused(0, i);
             const go = () => { setCol(0); setRow([i, row[1]]); activate(item); };
@@ -317,7 +317,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         </Column>
 
         {/* Start or resume */}
-        <Column title={shownProject ? shownProject.name.toUpperCase() : `START OR RESUME · ${machine === 'remote' && remote ? remote.label.toUpperCase() : 'THIS DECK'}`}>
+        <Column title={shownProject ? shownProject.name.toUpperCase() : machine === 'remote' && remote ? `START ON ${remote.label.toUpperCase()}` : 'START A SESSION'}>
           {machine === 'remote' && !wall && <Sub>Connecting to {remote?.label ?? 'your other computer'}…</Sub>}
           {wall?.error && <div style={{ fontSize: 15, color: C.amber }}>Couldn&apos;t read Claude Code&apos;s sessions on {where}: {wall.error}</div>}
           {right.map((item, i) => {

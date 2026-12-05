@@ -49,7 +49,7 @@ describe('the controller inside the page', () => {
     expect(padPress(`${PAD_MARK}B`)).toBe('B');
     expect(padPress(`${PAD_MARK}A`)).toBe('A');
     expect(padPress(`${PAD_MARK}left`)).toBeNull();   // left and right stay in the page, on an approval
-    expect(padPress(`${PAD_MARK}down`)).toBe('down');
+    expect(padPress(`${PAD_MARK}down`)).toBeNull();   // the D-pad moves the ring in the page itself
     expect(padPress(`${PAD_MARK}scroll:-36`)).toEqual({ scroll: -36 });
     expect(padPress(`${PAD_MARK}scroll:lots`)).toBeNull();
     expect(padPress('B')).toBeNull();
