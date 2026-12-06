@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RcSession } from '../types';
-import { Glyph } from './Glyph';
+import { Glyph, withGlyphs } from './Glyph';
 import { C } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 
@@ -8,9 +8,9 @@ import { settlePad } from '../lib/shown';
 // prompts and approvals, with nothing installed on the computer it runs on. The main process
 // draws the page over the space this component leaves for it, so this only says where.
 //
-// Pad: B back to Home, X puts the cursor in the page's message box with Steam's keyboard up,
-// the right stick and D-pad scroll; on an approval, left and right pick Deny or Allow and A presses
-// it (the page reads those itself, main/claudePage.ts); the touchscreen works the page.
+// Pad: the D-pad moves a ring over everything on the page and A presses it (Deny first on an
+// approval; the page reads those itself, main/claudePage.ts); X puts the cursor in its message box
+// with Steam's keyboard up; the right stick scrolls; B back to Home; the touchscreen works it too.
 
 // `engine`: Claude Code's own sign-in on this page instead of a session (main/claudeLogin.ts).
 // `env`: a new task in that folder on one of the pilot's computers (claude.ai's new session page).
@@ -52,7 +52,7 @@ export function ClaudePage({ session, covered, onBack }: Props) {
                 : 'once, with your Claude account; back to Settings after'}
           </span>
         </div>
-        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}><Glyph b="A" /> Answer</div>
+        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}>{withGlyphs('[D-pad] move · [A] select')}</div>
         <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}><Glyph b="X" /> Type</div>
         <button onClick={onBack} style={{
           padding: '6px 12px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',

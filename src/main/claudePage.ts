@@ -111,64 +111,98 @@ const FOCUS_BOX_JS = `(() => {
 
 // The controller inside the page and its sign-in windows. Chromium hands the pad only to the page
 // that has focus, so AnthroDeck's own interface doesn't see B while claude.ai does. This runs in
-// its own isolated world there (the page can't see or change it) and reports presses on the
-// console, where main reads them: A, B, X, and the D-pad and right stick for scrolling.
+// its own isolated world there (the page can't see or change it) and works the page itself:
 //
-// An approval on the page (Deny, Allow, and the menu under its arrow) is answered here, with no
-// trip to main: left and right move a highlight between its buttons, starting on Deny so nothing
-// is allowed by accident, and A presses the one highlighted; B closes the arrow's menu. With no
-// approval up, A is reported.
+//   * The D-pad moves a ring between everything that can be pressed on screen (buttons, options,
+//     links, menu items, the message box), the nearest one that way; up or down past the last one
+//     scrolls on. A presses the ringed one (in the message box: types). In an open menu the ring
+//     stays among its items, and B closes the menu.
+//   * When an approval comes up the ring goes to Deny, so nothing is allowed by accident.
+//
+// What it can't do in the page it reports on the console, where main reads it: B (back), X (type),
+// A with nothing ringed, and the right stick's scrolling.
 export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, wheel = 0, last = 0, had = false, sel = -1, lit = null, seen = 0, list = [];
+  let held = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
   const tell = (what) => console.log('${PAD_MARK}' + what);
-  const shown = (e) => !!e.offsetParent && !e.disabled;
+  const CONTROL = 'button, a[href], [role=button], [role=option], [role^=menuitem], [role=radio], [role=checkbox], [role=tab], [role=switch], input:not([type=hidden]), select, textarea, [contenteditable="true"], summary';
+  const BOX = 'textarea, [contenteditable="true"], input:not([type=hidden]):not([type=checkbox]):not([type=radio])';
   const label = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().split('\\n')[0];
-  // The approval's buttons: an open menu's items, else the buttons of the card Deny sits in.
-  const choices = () => {
-    const menu = [...document.querySelectorAll('[role=menu], [role=listbox]')].find(shown);
-    if (menu) return [...menu.querySelectorAll('[role^=menuitem], [role=option]')].filter(shown);
-    const deny = [...document.querySelectorAll('button')].find((b) => shown(b) && /^(Deny|Reject|Decline)\\b/.test(label(b)));
-    if (!deny) return [];
-    for (let card = deny.parentElement; card && card !== document.body; card = card.parentElement) {
-      const buttons = [...card.querySelectorAll('button')].filter(shown);
-      if (buttons.length >= 2) return buttons;
-    }
-    return [];
+  const usable = (e) => {
+    if (e.disabled || e.getAttribute('aria-disabled') === 'true' || e.closest('[aria-hidden="true"], [inert]')) return false;
+    const r = e.getBoundingClientRect();
+    return r.width >= 6 && r.height >= 6 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
+      && getComputedStyle(e).visibility !== 'hidden';
+  };
+  const openMenu = () => [...document.querySelectorAll('[role=menu], [role=listbox], [role=dialog]')].find((m) => m.offsetParent && usable(m));
+  // What the ring can go to: an open menu's items, else everything on screen (not a control inside
+  // another one, which pressing the outer one covers).
+  const controls = () => {
+    const root = openMenu() || document;
+    return [...root.querySelectorAll(CONTROL)].filter((e) => usable(e) && !(e.parentElement && e.parentElement.closest(CONTROL)));
   };
   const light = (e) => {
     if (lit === e) return;
-    if (lit) { lit.style.outline = lit.__adOutline; lit.style.outlineOffset = lit.__adOffset; }
+    if (lit) { lit.style.outline = lit.__adOutline || ''; lit.style.outlineOffset = lit.__adOffset || ''; }
     lit = e;
     if (e) {
       e.__adOutline = e.style.outline; e.__adOffset = e.style.outlineOffset;
-      e.style.outline = '3px solid #CC785C'; e.style.outlineOffset = '3px';
-      e.scrollIntoView({ block: 'nearest' });
+      e.style.outline = '3px solid #CC785C'; e.style.outlineOffset = '2px';
+      e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   };
+  const centre = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  // The nearest control that way from the ringed one (from the screen's edge with none ringed).
+  const step = (dir) => {
+    const all = controls();
+    const from = lit && lit.isConnected && all.includes(lit) ? centre(lit)
+      : { x: innerWidth / 2, y: dir === 'up' ? innerHeight : dir === 'down' ? 0 : innerHeight / 2 };
+    let best = null, score = Infinity;
+    for (const e of all) {
+      if (e === lit) continue;
+      const c = centre(e), dx = c.x - from.x, dy = c.y - from.y;
+      const along = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx;
+      const across = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
+      if (along < 4) continue;
+      const s = along + across * 2;
+      if (s < score) { score = s; best = e; }
+    }
+    if (best) light(best);
+    else if (dir === 'up' || dir === 'down') tell('scroll:' + (dir === 'up' ? -240 : 240));
+  };
+  const press = () => {
+    if (!lit || !lit.isConnected) { light(null); tell('A'); return; }
+    if (lit.matches(BOX)) { lit.focus(); tell('X'); return; }
+    const e = lit;
+    e.click();
+    // A menu it opened: the ring goes into it on the next press.
+    setTimeout(() => { if (!e.isConnected) light(null); }, 300);
+  };
+  // An approval: the buttons of the card Deny sits in. Ringed on Deny once, when it first shows.
+  const approval = () => [...document.querySelectorAll('button')].find((b) => usable(b) && /^(Deny|Reject|Decline)\\b/.test(label(b)));
   const loop = (t) => {
     const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
     // Focus, not the pad: Chromium first shows a page the pad on a press, and that press counts.
     const has = document.hasFocus();
-    // An approval showing (looked for five times a second): keep its highlight, on Deny when it
-    // first shows or when its menu opens.
-    if (t - seen > 200) { list = choices(); seen = t; }
-    if (!list.length) { light(null); sel = -1; }
-    else if (!list.includes(lit)) { sel = Math.max(0, list.findIndex((b) => /^(Deny|Reject|Decline)\\b/.test(label(b)))); light(list[sel]); }
+    if (t - seen > 200) {
+      seen = t;
+      const deny = approval();
+      if (deny && deny !== denied) light(deny);
+      denied = deny || null;
+      if (lit && !lit.isConnected) light(null);
+    }
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
         const down = !!pad.buttons[i]?.pressed;
         if (down && !held[i] && had) {
-          // B with the arrow's menu open closes the menu, not the page.
-          const menu = name === 'B' && [...document.querySelectorAll('[role=menu], [role=listbox]')].find(shown);
-          if (menu) menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-          else if (list.length && name === 'A') { const b = list[sel]; light(null); list = []; seen = 0; b.click(); }
-          else if (list.length && (name === 'left' || name === 'right')) {
-            sel = Math.min(list.length - 1, Math.max(0, sel + (name === 'left' ? -1 : 1))); light(list[sel]);
-          } else if (name !== 'left' && name !== 'right') tell(name);
+          const menu = name === 'B' && openMenu();
+          if (menu) { menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); light(null); }
+          else if (name === 'A') press();
+          else if (name === 'up' || name === 'down' || name === 'left' || name === 'right') step(name);
+          else tell(name);
         }
         held[i] = down;
       }
@@ -182,12 +216,12 @@ export const PAD_JS = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | 'up' | 'down' | { scroll: number };
+export type PadPress = 'A' | 'B' | 'X' | { scroll: number };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
-  if (what === 'A' || what === 'B' || what === 'X' || what === 'up' || what === 'down') return what;
+  if (what === 'A' || what === 'B' || what === 'X') return what;
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
 }
@@ -275,9 +309,7 @@ export class ClaudePage {
     });
     watchPad(wc, (p) => {
       if (p === 'B') this.deps.onClose();
-      else if (p === 'A' || p === 'X') void this.focusBox();
-      else if (p === 'up') this.scroll(-160);
-      else if (p === 'down') this.scroll(160);
+      else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
       else this.scroll(p.scroll);
     });
     // A sign-in window: B or Escape closes it, back to the page (it has no other way out in Game Mode).
