@@ -5,6 +5,7 @@ import { buildQueue, type QueueEntry } from '../lib/queue';
 import { useLive } from '../hooks/useLive';
 import { Glyph } from './Glyph';
 import { C, folderName, liveSource } from '../lib/ui';
+import { HomeBriefing, type Objective } from './HomeBriefing';
 
 // Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
 // the order it needs a thumb: waiting on an answer (with the question), what Claude is working in,
@@ -23,7 +24,12 @@ export interface HomeNav {
   activate(): void;
   newSession(): void;   // Y: open or close the New session sheet
   back(): boolean;      // B: true when the sheet took it (back a step, or closed)
+  toggleView(): void;   // L3: the board, or the briefing (HomeBriefing.tsx)
 }
+
+// Home's two looks: the board of cards, or an operations briefing. Kept between visits.
+type View = 'board' | 'briefing';
+const VIEW_KEY = 'anthrodeck.homeView';
 
 // The board's columns.
 const COLS = 2;
@@ -187,8 +193,11 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     }
   }, [onContinue, onOpenFolder, onNew, onResume, onOpenLive, onOpenRc, onNewTask, machine, wall, live, projects, drilled, envs]);
 
-  const stateRef = useRef({ sel, pick, starting, left, right, drilled });
-  stateRef.current = { sel, pick, starting, left, right, drilled };
+  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'briefing' ? 'briefing' : 'board'));
+  useEffect(() => { localStorage.setItem(VIEW_KEY, view); }, [view]);
+  const cols = view === 'board' ? COLS : 1;
+  const stateRef = useRef({ sel, pick, starting, left, right, drilled, cols });
+  stateRef.current = { sel, pick, starting, left, right, drilled, cols };
 
   // One set of moves for the pad (through the HomeNav handle) and the keyboard.
   const nav = useMemo<HomeNav>(() => ({
@@ -200,8 +209,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         setPick(Math.max(0, Math.min(st.right.length - 1, st.pick + dy)));
         return;
       }
-      const i = st.sel + dx + dy * COLS;
-      if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / COLS) === Math.floor(st.sel / COLS))) setSel(i);
+      const i = st.sel + dx + dy * st.cols;
+      if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / st.cols) === Math.floor(st.sel / st.cols))) setSel(i);
     },
     activate() {
       const st = stateRef.current;
@@ -216,6 +225,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       if (st.drilled) activate({ kind: 'back' });
       else setStarting(false);
       return true;
+    },
+    toggleView() {
+      setView((v) => (v === 'board' ? 'briefing' : 'board'));
     },
   }), [activate, remote]);
   useImperativeHandle(ref, () => nav, [nav]);
@@ -236,6 +248,20 @@ const Home = forwardRef<HomeNav, Props>(function Home(
 
   // The board shrank (a session ended): keep the cursor on it.
   useEffect(() => { if (sel >= left.length) setSel(Math.max(0, left.length - 1)); }, [sel, left.length]);
+  // The same sessions, as the briefing tells them.
+  const objectives = useMemo<Objective[]>(() => left.flatMap((item): Objective[] => {
+    if (item.kind === 'continue' && current) return [{ key: 'continue', name: current.title, op: 'here', line: null, meta: current.project }];
+    if (item.kind === 'rc') {
+      const r = item.session;
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'busy' ? 'working' : r.said ? 'turn' : 'idle', line: r.said ?? null, meta: null }];
+    }
+    if (item.kind === 'live') {
+      const l = item.entry.session;
+      const line = item.group === 'needs' ? item.entry.ask : item.group === 'working' ? (l.tool ?? l.said) : l.said;
+      return [{ key: `live-${l.sessionId}`, name: l.name || folderName(l.cwd), op: item.group, line: line ?? null, meta: `${folderName(l.cwd)} · ${timeAgo(l.updatedAt)}` }];
+    }
+    return [];
+  }), [left, current]);
   const needs = queue.needs.length;
   const working = queue.working.length + rc.busy.length;
   const turns = queue.turn.length + rc.idle.filter((r) => r.said).length;
@@ -258,6 +284,16 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           </div>
         </div>
         <button
+          onClick={() => nav.toggleView()}
+          style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', font: 'inherit',
+            fontSize: 15, fontWeight: 600, color: C.dim, background: 'transparent',
+            border: `1px solid ${C.line}`, borderRadius: 10, padding: '8px 12px',
+          }}
+        >
+          <Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}
+        </button>
+        <button
           onClick={() => nav.newSession()}
           style={{
             flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', font: 'inherit',
@@ -270,7 +306,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       </div>
 
       {/* The board: every session, in the order it needs the pilot. */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 6px 12px 2px' }}>
+      {view === 'board' ? <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 6px 12px 2px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: 12, alignItems: 'stretch' }}>
           {left.map((item, i) => {
             const focused = !starting && sel === i;
@@ -331,7 +367,14 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             );
           })}
         </div>
-      </div>
+      </div> : (
+        <HomeBriefing
+          objectives={objectives}
+          sel={starting ? null : sel}
+          onPick={(i) => { setSel(i); activate(left[i]); }}
+          calm={<>A clear runway. Press <Glyph b="Y" /> to start something new.</>}
+        />
+      )}
 
       {/* New session: the folders to start in, this Deck's projects, any other folder. */}
       {starting && (
@@ -426,6 +469,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <span><Glyph b="Y" /> New session</span>
           {current && <span><Glyph b="B" /> Back to session</span>}
           <span><Glyph b="X" /> Games</span>
+          <span><Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}</span>
         </>}
         <span style={{ marginLeft: 'auto' }}><Glyph b="Menu" /> Settings</span>
       </div>

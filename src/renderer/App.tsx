@@ -740,12 +740,35 @@ export default function App() {
     else showToast('Hold [L2] and talk, or press [X] to type.');
   };
   // X: the cursor in the message box, and Steam's on-screen keyboard up in Game Mode (main).
+  // Steam's keyboard covers the screen's bottom: while it's up the cockpit sits above it, so the
+  // box being typed in stays in sight. Down again once the text is sent, the box is left, or the pad
+  // reaches the cockpit again (Steam keeps it while the keyboard is up).
+  const [kbUp, setKbUp] = useState(false);
   const typeInBox = () => {
     const box = document.querySelector<HTMLTextAreaElement>('.message-box');
     if (!box) return;
     box.focus();
-    window.electronAPI.openKeyboard();
+    void window.electronAPI.openKeyboard().then((up) => {
+      if (!up) return;
+      setKbUp(true);
+      setTimeout(() => box.scrollIntoView({ block: 'nearest' }), 120);
+    });
   };
+  useEffect(() => {
+    if (!kbUp) return;
+    const down = () => setKbUp(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) setTimeout(down, 80); };
+    let raf = 0;
+    const poll = () => {
+      const pad = [...navigator.getGamepads()].find(Boolean);
+      if (pad && document.hasFocus() && pad.buttons.some((b) => b.pressed)) { down(); return; }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+    window.addEventListener('focusout', down);
+    window.addEventListener('keydown', onKey, true);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('focusout', down); window.removeEventListener('keydown', onKey, true); };
+  }, [kbUp]);
 
   // L1 + face button fires a meta action instead of the button's normal job. Returns true when the
   // chord consumed the press.
@@ -871,7 +894,10 @@ export default function App() {
       showToast('Brake: Claude interrupted.');
     },
     // L3 — the project drawer.
-    onL3Press: () => { if (!cockpitOpen && !modalActive) setDrawerOpen((s) => !s); },
+    onL3Press: () => {
+      if (homeOwnsPad) { homeNav.current?.toggleView(); return; }   // Home: the board or the briefing
+      if (!cockpitOpen && !modalActive) setDrawerOpen((s) => !s);
+    },
     // R3 does nothing: on the Deck a light press on the right trackpad sends it (Steam's layout), so
     // anything bound here fires by accident. Settings is on Menu.
 
@@ -974,7 +1000,7 @@ export default function App() {
   }, [messages, pendingWrite]);
 
   return (
-    <div className="app-root">
+    <div className="app-root" style={kbUp ? { paddingBottom: '44vh', boxSizing: 'border-box' } : undefined}>
       <StatusBar
         isListening={dictationListening}
         isTranscribing={transcribing}

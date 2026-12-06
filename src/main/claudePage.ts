@@ -76,13 +76,23 @@ const TIDY_JS = `(() => {
   if (rail && rail.getAttribute('aria-pressed') === 'true') rail.click();
   return !!label('Show sidebar');
 })()`;
-// Whether a session's page has drawn: its message box is up and nothing is still a placeholder.
-// Shown before that, the pilot would watch claude.ai's own loading skeletons.
+// Where a session's page is: its message box up, nothing still a placeholder, and how tall its
+// transcript is (it fills in over a few moments; shown sooner, the pilot watches it jump).
 const SETTLED_JS = `(() => {
   const box = [...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.offsetParent);
   const busy = [...document.querySelectorAll('[aria-busy="true"], [class*="animate-pulse"], [class*="skeleton"], [role=progressbar]')]
     .some((e) => e.offsetParent && e.getBoundingClientRect().height > 8);
-  return box && !busy;
+  const scroller = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
+    .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+  return JSON.stringify({ ready: box && !busy, height: scroller ? scroller.scrollHeight : 0 });
+})()`;
+// The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
+const TO_BOTTOM_JS = `(() => {
+  const b = [...document.querySelectorAll('button[aria-label="Scroll to bottom"]')].find((e) => e.offsetParent);
+  if (b) b.click();
+  const scroller = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
+    .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+  if (scroller) scroller.scrollTop = scroller.scrollHeight;
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
@@ -149,6 +159,12 @@ export const PAD_JS = `(() => {
   window.__anthrodeckPad = true;
   let held = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
   const tell = (what) => console.log('${PAD_MARK}' + what);
+  // Done typing (sent, or left the box): main gives the page its full height back.
+  const BOXES = 'textarea, [contenteditable="true"], input';
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches(BOXES)) setTimeout(() => tell('typed'), 80);
+  }, true);
+  document.addEventListener('focusout', (e) => { if (e.target && e.target.matches && e.target.matches(BOXES)) tell('typed'); }, true);
   const CONTROL = 'button, a[href], [role=button], [role=option], [role^=menuitem], [role=radio], [role=checkbox], [role=tab], [role=switch], input:not([type=hidden]), select, textarea, [contenteditable="true"], summary';
   const BOX = 'textarea, [contenteditable="true"], input:not([type=hidden]):not([type=checkbox]):not([type=radio])';
   const label = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().split('\\n')[0];
@@ -238,12 +254,12 @@ export const PAD_JS = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | { scroll: number };
+export type PadPress = 'A' | 'B' | 'X' | 'typed' | { scroll: number };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
-  if (what === 'A' || what === 'B' || what === 'X') return what;
+  if (what === 'A' || what === 'B' || what === 'X' || what === 'typed') return what;
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
 }
@@ -258,6 +274,18 @@ function watchPad(wc: WebContents, onPress: (p: PadPress) => void): void {
   });
 }
 const PAD_WORLD = 1077;
+// Session pages kept alive in the background besides the one open (each a full claude.ai page).
+const PARKED_MAX = 3;
+
+// Steam's keyboard covers about this much of the bottom of the screen in Game Mode. While it's up
+// the page is drawn above it, so the box being typed in stays in sight.
+export const KEYBOARD_SHARE = 0.44;
+
+// The page's height while the keyboard covers the bottom `share` of a window `winHeight` tall.
+export function aboveKeyboard(bounds: Rectangle, winHeight: number, share = KEYBOARD_SHARE): Rectangle {
+  const top = Math.round(winHeight * (1 - share));
+  return { ...bounds, height: Math.max(160, Math.min(bounds.height, top - bounds.y)) };
+}
 
 // A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
 async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
@@ -299,6 +327,12 @@ export class ClaudePage {
   private covered = false;
   private readyTimer: NodeJS.Timeout | null = null;
   private learnedAt = 0;
+  private typing = false;
+  // The session the current page is on, and the pages of the last few left open in the background
+  // (most recent last): going back to one shows it at once, already up to date.
+  private viewRef: string | null = null;
+  private parked = new Map<string, WebContentsView>();
+  private space: Rectangle | null = null;
   private envs: { names: string[]; at: number } | null = null;
 
   constructor(private win: BrowserWindow, private deps: ClaudePageDeps) {}
@@ -330,6 +364,9 @@ export class ClaudePage {
       }
     });
     watchPad(wc, (p) => {
+      // The pad reaching the page again means Steam's keyboard is down (it takes the pad while up).
+      if (this.typing) this.setTyping(false);
+      if (p === 'typed') return;
       if (p === 'B') this.deps.onClose();
       else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
       else this.scroll(p.scroll);
@@ -345,6 +382,7 @@ export class ClaudePage {
     // Every page it goes to: zoomed, a session's tidied, and once past sign-in, on to the session it's open for
     // (or, opened only to sign in, done).
     const arrived = () => {
+      if (view !== this.view) return;   // parked in the background: left where it is
       wc.setZoomFactor(this.zoom);
       const url = wc.getURL();
       if (/\/code\/session_/.test(url)) {
@@ -366,7 +404,21 @@ export class ClaudePage {
   // Show the page for a session (by its ref and name), or with no ref to sign in, where the
   // interface leaves room for it.
   open(ref: string, name: string, space: Rectangle): void {
+    const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
+    const cached = again ?? (ref ? this.parked.get(ref) : undefined);
+    if (cached && !cached.webContents.isDestroyed()) {
+      this.parked.delete(ref);
+      if (!again) { this.park(); this.view = cached; }
+      this.viewRef = ref;
+      this.target = { ref, name, found: true };
+      const view = this.show(space);
+      void view.webContents.executeJavaScript(TO_BOTTOM_JS).catch(() => {});
+      view.webContents.focus();
+      return;
+    }
+    if (this.viewRef !== ref) this.park();
     const view = this.show(space);
+    this.viewRef = ref || null;
     const known = ref ? this.deps.remembered()[ref] : undefined;
     this.target = ref ? { ref, name, found: !!known } : null;
     if (ref) this.conceal();
@@ -380,6 +432,7 @@ export class ClaudePage {
   // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
   // done, signed in or not.
   signInEngine(bin: string, space: Rectangle, onDone?: (ok: boolean) => void): void {
+    this.park();
     const view = this.show(space);
     this.target = 'engine';
     void view.webContents.loadURL('about:blank').catch(() => {});
@@ -394,7 +447,26 @@ export class ClaudePage {
     });
   }
 
+  // The current page, if it's on a session, to the background; the next page is a new one. Past a
+  // few, the oldest one closes.
+  private park(): void {
+    const v = this.view, ref = this.viewRef;
+    this.viewRef = null;
+    if (!v || !ref || v.webContents.isDestroyed()) return;
+    if (this.win.contentView.children.includes(v)) this.win.contentView.removeChildView(v);
+    v.setVisible(false);
+    this.parked.delete(ref);
+    this.parked.set(ref, v);
+    this.view = null;
+    while (this.parked.size > PARKED_MAX) {
+      const [oldest, old] = this.parked.entries().next().value as [string, WebContentsView];
+      this.parked.delete(oldest);
+      if (!old.webContents.isDestroyed()) old.webContents.close();
+    }
+  }
+
   private show(space: Rectangle): WebContentsView {
+    this.typing = false;
     if (!this.view) this.view = this.make();
     const view = this.view;
     if (!this.win.contentView.children.includes(view)) this.win.contentView.addChildView(view);
@@ -407,17 +479,20 @@ export class ClaudePage {
   }
 
   place(space: Rectangle): void {
+    this.space = space;
     const v = this.view;
     if (!v) return;
     const { bounds, zoom } = column(space);
     this.zoom = zoom;
-    v.setBounds(bounds);
+    v.setBounds(this.typing ? aboveKeyboard(bounds, this.win.getContentBounds().height) : bounds);
     v.webContents.setZoomFactor(zoom);
   }
 
   // Signing out: claude.ai's sign-in and everything it kept here, and the page closed.
   async signOut(): Promise<void> {
     this.hide();
+    for (const v of this.parked.values()) if (!v.webContents.isDestroyed()) v.webContents.close();
+    this.parked.clear();
     await session.fromPartition(PARTITION).clearStorageData();
   }
 
@@ -425,6 +500,14 @@ export class ClaudePage {
   async signedIn(): Promise<boolean> {
     const cookies = await session.fromPartition(PARTITION).cookies.get({ url: 'https://claude.ai', name: 'sessionKey' });
     return cookies.length > 0;
+  }
+
+  // Steam's keyboard up (or down): the page above it, its box scrolled into sight.
+  setTyping(on: boolean): void {
+    if (this.typing === on) return;
+    this.typing = on;
+    if (this.space) this.place(this.space);
+    if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 150);
   }
 
   // Stepping aside for a card or menu the interface draws where the page is, and back.
@@ -493,6 +576,7 @@ export class ClaudePage {
   // A new task in one of those folders: claude.ai's new-session page with the folder picked and the
   // cursor in its box, shown once that's done. Sending it turns the page into that session's.
   newTask(env: string, space: Rectangle): void {
+    this.park();
     const view = this.show(space);
     this.target = { env, picked: false };
     this.conceal();
@@ -544,16 +628,23 @@ export class ClaudePage {
     }
   }
 
-  // Until the page has drawn (SETTLED_JS), at most a few seconds; then a beat for it to paint.
+  // Until the page has drawn and its transcript has stopped growing (SETTLED_JS), at most a few
+  // seconds; then at its latest message, and a beat for that to paint.
   private async settle(wc: WebContents): Promise<void> {
-    for (let i = 0; i < 20 && !wc.isDestroyed(); i++) {
-      if (await wc.executeJavaScript(SETTLED_JS).catch(() => true)) break;
+    let last = -1, still = 0;
+    for (let i = 0; i < 30 && !wc.isDestroyed(); i++) {
+      const raw = await wc.executeJavaScript(SETTLED_JS).catch(() => null) as string | null;
+      const st = raw ? JSON.parse(raw) as { ready: boolean; height: number } : { ready: true, height: 0 };
+      still = st.ready && st.height === last ? still + 1 : 0;
+      last = st.height;
+      if (still >= 3) break;
       await new Promise((r) => setTimeout(r, 200));
     }
-    await new Promise((r) => setTimeout(r, 250));
+    if (!wc.isDestroyed()) await wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
   }
 
-    // claude.ai's session list draws after the page loads (and only once signed in), so look a few
+  // claude.ai's session list draws after the page loads (and only once signed in), so look a few
   // times. Not found: the list stays up for the pilot to pick from.
   private async find(finding: number, t: { ref: string; name: string; found: boolean }): Promise<void> {
     const wc = this.view?.webContents;

@@ -214,7 +214,7 @@ function page(): ClaudePage | null {
       remembered: () => store.get('claudePages', {}) as Record<string, string>,
       remember: (ref, url) => store.set('claudePages', { ...(store.get('claudePages', {}) as Record<string, string>), [ref]: url }),
       onClose: () => win.webContents.send('claude:closed'),
-      onTyping: () => openKeyboard(),
+      onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
     });
     win.on('closed', () => { claudePage = null; });
   }
@@ -243,14 +243,19 @@ ipcMain.on('claude:learn', (_, list: unknown) => {
 ipcMain.on('claude:hide', () => claudePage?.hide());
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
 ipcMain.on('claude:scroll', (_, dy: number) => claudePage?.scroll(Number(dy) || 0));
-ipcMain.handle('claude:box', async () => { const ok = (await claudePage?.focusBox()) ?? false; if (ok) openKeyboard(); return ok; });
+ipcMain.handle('claude:box', async () => {
+  const ok = (await claudePage?.focusBox()) ?? false;
+  if (ok && openKeyboard()) claudePage?.setTyping(true);
+  return ok;
+});
 // X to type: the cursor goes in the box and, in Steam's Game Mode, Steam's on-screen keyboard comes
 // up with it (otherwise it needs STEAM + X). Elsewhere there's a real keyboard and nothing to do.
-function openKeyboard(): void {
-  if (process.platform !== 'linux' || !process.env.SteamGameId) return;
-  try { execFile('steam', ['steam://open/keyboard'], { timeout: 10_000 }, () => {}); } catch { /* no steam on PATH */ }
+// Steam's on-screen keyboard, in Game Mode. True when it was asked for (it covers the screen's bottom).
+function openKeyboard(): boolean {
+  if (process.platform !== 'linux' || !process.env.SteamGameId) return false;
+  try { execFile('steam', ['steam://open/keyboard'], { timeout: 10_000 }, () => {}); return true; } catch { return false; }
 }
-ipcMain.on('keyboard:open', () => openKeyboard());
+ipcMain.handle('keyboard:open', () => openKeyboard());
 ipcMain.handle('claude:signed-in', () => page()?.signedIn() ?? false);
 // Signing out of Settings → Account: Claude Code on this device (its own `claude auth logout`) and
 // the claude.ai page with it, so the next sign-in starts clean.

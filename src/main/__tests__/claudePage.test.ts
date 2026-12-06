@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, WebContentsView: class {}, session: {} }));
-import { findSession, plainUserAgent, opensWindow } from '../claudePage';
+import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK } from '../claudePage';
 
 const links = [
   { href: 'https://claude.ai/code/session_01AAA', text: 'Fix login\n2h ago' },
@@ -88,5 +88,16 @@ describe('the page\'s place and sign-in', () => {
     expect(pastSignIn('https://claude.ai/login?returnTo=%2Fcode')).toBe(false);
     expect(pastSignIn('https://claude.ai/magic-link#abc')).toBe(false);
     expect(pastSignIn('https://accounts.google.com/signin')).toBe(false);
+  });
+});
+
+describe('typing with Steam\'s keyboard up', () => {
+  it('draws the page above the keyboard, never smaller than a strip', () => {
+    expect(aboveKeyboard({ x: 0, y: 110, width: 1280, height: 690 }, 800)).toEqual({ x: 0, y: 110, width: 1280, height: 338 });
+    expect(aboveKeyboard({ x: 0, y: 110, width: 1280, height: 200 }, 800).height).toBe(200);
+    expect(aboveKeyboard({ x: 0, y: 400, width: 1280, height: 400 }, 800).height).toBe(160);
+  });
+  it('hears when typing is done', () => {
+    expect(padPress(PAD_MARK + 'typed')).toBe('typed');
   });
 });
