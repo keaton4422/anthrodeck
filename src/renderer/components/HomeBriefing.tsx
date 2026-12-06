@@ -4,16 +4,18 @@ import { Glyph } from './Glyph';
 import { load, spark, minutes, lastBusyAt, type Track } from '../lib/activity';
 import { timeAgo } from '../lib/timeAgo';
 
-// Home's other look: an operations briefing, the live cockpit of what's being built. The sessions
-// are the objectives down the left, each with how long it has been at it and its last hour of work;
-// the fleet's load and a radar of them all on the right; the focused one gets a dossier with its
-// numbers and last transmission. Same items, order and pad as the board (Home.tsx).
+// Home's other look: the cockpit of what's being built. Across the top the systems strip (load,
+// crew active, master caution); below, an instrument panel with a module for each session (its
+// lamp, name, what it's doing, its load over the hour); on the right the focused one's readout;
+// along the bottom the log. Same items and order as the board (Home.tsx); the pad moves the grid.
 // The numbers come from lib/activity.ts: Remote Control's busy/idle readings, kept for the hour.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
 export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
+// The instrument panel's columns (Home's pad moves across them).
+export const BRIEF_COLS = 3;
 const TONE: Record<Op, string> = { needs: C.amber, working: C.green, turn: C.clay, idle: '#6B6B6B', here: '#7FB3E0' };
 const WORD: Record<Op, string> = { needs: 'AWAITING ORDERS', working: 'IN PROGRESS', turn: 'REPORTING IN', idle: 'STANDING BY', here: 'ON THIS DECK' };
 const MARK: Record<Op, string> = { needs: '▲', working: '◆', turn: '●', idle: '○', here: '■' };
@@ -33,24 +35,19 @@ export function HomeBriefing({ objectives, sel, onPick, calm }: Props) {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, position: 'relative' }}>
       <Systems objectives={objectives} clock={now} />
       {alert && <Alert o={alert} index={objectives.indexOf(alert)} />}
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 290px) minmax(0, 1fr) minmax(0, 300px)', gap: 12 }}>
-        {/* Crew */}
-        <Panel title="CREW" right={`${objectives.length} STATIONS`}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 290px)', gap: 12 }}>
+        {/* The instrument panel: a module for each session. */}
+        <Panel title="SYSTEMS" right={`${objectives.length} MODULES`}>
           {objectives.length === 0 ? <div style={{ padding: 14, color: C.dim, fontSize: 15 }}>{calm}</div> : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto', padding: '4px 4px 8px' }}>
-              {objectives.map((o, i) => <Row key={o.key} o={o} focused={sel === i} index={i} onClick={() => onPick(i)} />)}
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${BRIEF_COLS}, minmax(0, 1fr))`, gap: 8, overflowY: 'auto', padding: 8, alignContent: 'start' }}>
+              {objectives.map((o, i) => <Module key={o.key} o={o} focused={sel === i} index={i} onClick={() => onPick(i)} />)}
             </div>
           )}
         </Panel>
 
-        {/* The ship */}
-        <Panel title="SHIP" right={objectives.some((o) => o.op === 'needs') ? '⚠ ATTENTION' : 'ALL SYSTEMS NOMINAL'}>
-          <Ship objectives={objectives} sel={sel} onPick={onPick} />
-        </Panel>
-
-        {/* The focused station */}
-        <Panel title="STATION" right={focus ? MARK[focus.op] + ' ' + WORD[focus.op] : ''}>
-          {focus ? <Dossier o={focus} index={objectives.indexOf(focus)} /> : <div style={{ color: C.dim, fontSize: 15, padding: 12 }}>No stations manned.</div>}
+        {/* The focused module */}
+        <Panel title="READOUT" right={focus ? MARK[focus.op] + ' ' + WORD[focus.op] : ''}>
+          {focus ? <Dossier o={focus} index={objectives.indexOf(focus)} /> : <div style={{ color: C.dim, fontSize: 15, padding: 12 }}>Nothing to read out yet.</div>}
         </Panel>
       </div>
       <ShipLog objectives={objectives} />
@@ -79,28 +76,37 @@ function Panel({ title, right, grow, children }: { title: string; right?: string
   );
 }
 
-function Row({ o, focused, index, onClick }: { o: Objective; focused: boolean; index: number; onClick: () => void }) {
+// One session as an instrument module: its lamp and state, its name in full, what it's doing (or
+// last said), and along the bottom its load over the hour and how long it's been at it.
+function Module({ o, focused, index, onClick }: { o: Objective; focused: boolean; index: number; onClick: () => void }) {
   const el = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focused) el.current?.scrollIntoView({ block: 'nearest' }); }, [focused]);
   const tone = TONE[o.op];
+  const live = o.op === 'working', alarm = o.op === 'needs';
+  const l = o.track ? load(o.track) : null;
+  const line = o.op === 'working' ? (o.meta?.replace(/^now: /, '') ?? 'Working') : o.line;
   return (
     <button ref={el} onClick={onClick} style={{
-      display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', alignItems: 'center', gap: 10, textAlign: 'left', cursor: 'pointer',
-      padding: '7px 10px', font: 'inherit', color: C.text, borderRadius: 3, flexShrink: 0,
-      background: focused ? 'linear-gradient(90deg, rgba(217,119,87,0.22), rgba(217,119,87,0.03))' : 'rgba(255,255,255,0.015)',
-      border: `1px solid ${focused ? C.clay : 'transparent'}`, borderLeft: `3px solid ${tone}`,
-      boxShadow: focused ? '0 0 18px rgba(217,119,87,0.18)' : 'none',
-      animation: `card-in 0.3s ease-out ${Math.min(index, 14) * 30}ms both`,
+      position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 5, textAlign: 'left', cursor: 'pointer',
+      padding: '9px 11px 10px', minHeight: 104, font: 'inherit', color: C.text, borderRadius: 4,
+      background: focused ? 'linear-gradient(180deg, rgba(217,119,87,0.20), rgba(217,119,87,0.05))' : o.op === 'idle' ? '#161615' : 'linear-gradient(180deg, #1e1d1b, #171716)',
+      border: `1px solid ${focused ? C.clay : alarm ? C.amber : o.op === 'idle' ? '#232220' : `${tone}66`}`,
+      boxShadow: focused ? `0 0 0 1px ${C.clay}, 0 0 16px rgba(217,119,87,0.25)` : alarm ? `0 0 12px ${C.amber}55` : 'none',
+      animation: alarm ? `breathe 1.2s ease-in-out infinite` : `card-in 0.3s ease-out ${Math.min(index, 14) * 25}ms both`,
     }}>
-      <span style={{ color: tone, fontSize: 16, textAlign: 'center', animation: o.op === 'working' || o.op === 'needs' ? 'breathe 2.2s ease-in-out infinite' : undefined }}>{MARK[o.op]}</span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: o.op === 'idle' && !focused ? 0.7 : 1 }}>{o.name}</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, minWidth: 0 }}>
-          <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.1em', color: tone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-            {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{status(o) ? ` · ${status(o)}` : ''}
-          </span>
-          <span style={{ marginLeft: 'auto', flexShrink: 0 }}><RowGauge o={o} /></span>
+      {live && <span style={{ position: 'absolute', left: 0, right: 0, height: 26, background: `linear-gradient(180deg, transparent, ${C.green}22, transparent)`, animation: 'ad-scan 2.4s linear infinite', pointerEvents: 'none' }} />}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.14em', color: tone }}>
+        <span style={{ width: 9, height: 9, borderRadius: 5, background: o.op === 'idle' ? '#3a3936' : tone, boxShadow: o.op === 'idle' ? 'none' : `0 0 8px ${tone}`, animation: live || alarm ? 'breathe 1.6s ease-in-out infinite' : undefined }} />
+        {String(index + 1).padStart(2, '0')} · {WORD[o.op]}
+        <span style={{ marginLeft: 'auto', color: C.dim }}>{status(o)}</span>
+      </span>
+      <span style={{ fontSize: 15.5, fontWeight: 650, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', opacity: o.op === 'idle' && !focused ? 0.75 : 1 }}>{o.name}</span>
+      {line && <span style={{ fontFamily: live ? MONO : undefined, fontSize: live ? 12 : 12.5, color: live ? C.green : C.dim, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{live ? '› ' : ''}{line}</span>}
+      <span style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ flex: 1, height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden' }}>
+          <span style={{ display: 'block', height: '100%', width: `${Math.round((l ?? 0) * 100)}%`, background: tone, transition: 'width 0.8s' }} />
         </span>
+        <span style={{ fontFamily: MONO, fontSize: 10, color: C.faint, letterSpacing: '0.1em' }}>{l === null ? 'LOAD —' : `LOAD ${Math.round(l * 100)}%`}</span>
       </span>
     </button>
   );
@@ -113,12 +119,6 @@ function status(o: Objective): string {
   if (o.op === 'working' && t.busySince) return `FOR ${minutes(Date.now() - t.busySince).toUpperCase()}`;
   const at = lastBusyAt(t);
   return at && o.op !== 'working' ? `ACTIVE ${timeAgo(at).toUpperCase()}` : '';
-}
-
-// The row's right side: its last hour of work as bars (taller: busier), lit while it's working.
-function RowGauge({ o }: { o: Objective }) {
-  if (!o.track || o.track.samples.length < 2) return o.op === 'working' ? <Progress /> : <span />;
-  return <Spark values={spark(o.track, Date.now(), 12)} tone={TONE[o.op]} live={o.op === 'working'} height={12} bar={3} />;
 }
 
 function Spark({ values, tone, live, height, bar }: { values: (number | null)[]; tone: string; live: boolean; height: number; bar: number }) {
@@ -136,19 +136,6 @@ function Spark({ values, tone, live, height, bar }: { values: (number | null)[];
   );
 }
 
-// An indeterminate segmented bar: work under way, before there's an hour of readings to show.
-function Progress() {
-  const [t, setT] = useState(0);
-  useEffect(() => { const id = window.setInterval(() => setT((n) => n + 1), 160); return () => window.clearInterval(id); }, []);
-  return (
-    <span style={{ display: 'flex', gap: 2 }}>
-      {Array.from({ length: 8 }, (_, i) => (
-        <span key={i} style={{ width: 6, height: 12, background: C.green, opacity: (t - i + 16) % 8 < 3 ? 0.9 : 0.15 }} />
-      ))}
-    </span>
-  );
-}
-
 // Across the top: the ship's systems at a glance.
 function Systems({ objectives, clock }: { objectives: Objective[]; clock: string }) {
   const working = objectives.filter((o) => o.op === 'working').length;
@@ -161,7 +148,7 @@ function Systems({ objectives, clock }: { objectives: Objective[]; clock: string
   const cells: { k: string; v: string; tone: string; meter?: number; blink?: boolean }[] = [
     { k: 'REACTOR', v: `${Math.round(reactor * 100)}%`, tone: C.green, meter: reactor },
     { k: 'CREW ACTIVE', v: `${working}/${objectives.length}`, tone: working ? C.green : C.dim, meter: objectives.length ? working / objectives.length : 0 },
-    { k: 'ALERTS', v: String(needs), tone: needs ? C.amber : C.dim, blink: needs > 0 },
+    { k: needs ? 'MASTER CAUTION' : 'ALERTS', v: needs ? `${needs} NEED ORDERS` : 'CLEAR', tone: needs ? C.amber : C.green, blink: needs > 0 },
     { k: 'TURNS · HOUR', v: String(turns), tone: C.clay },
     { k: 'ON WATCH', v: minutes(Date.now() - since), tone: C.dim },
     { k: 'SHIP TIME', v: clock, tone: C.dim },
@@ -197,96 +184,6 @@ function Alert({ o, index }: { o: Objective; index: number }) {
     }}>
       <span style={{ fontWeight: 800 }}>⚠ STATION {String(index + 1).padStart(2, '0')} REQUESTS ORDERS</span>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.04em' }}>{o.name}{o.line ? ` · ${o.line}` : ''}</span>
-    </div>
-  );
-}
-
-// The ship in cross-section: Claude's core in the middle, a station on the hull for each session,
-// power flowing down the conduits to the ones at work, the engines burning with the fleet's load.
-const W = 640, H = 330, CORE = { x: 330, y: 165 };
-function slots(n: number): { x: number; y: number }[] {
-  const per = Math.max(1, Math.ceil(n / 2));
-  const span = Math.min(440, per * 74);
-  const x0 = CORE.x - span / 2 + 37;
-  return Array.from({ length: n }, (_, i) => {
-    const col = Math.floor(i / 2), top = i % 2 === 0;
-    return { x: x0 + col * (span / per), y: top ? 72 : H - 72 };
-  });
-}
-function hex(cx: number, cy: number, r: number): string {
-  return Array.from({ length: 6 }, (_, i) => {
-    const a = (Math.PI / 3) * i + Math.PI / 6;
-    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
-  }).join(' ');
-}
-function Ship({ objectives, sel, onPick }: { objectives: Objective[]; sel: number | null; onPick: (i: number) => void }) {
-  const shown = objectives.slice(0, 16);
-  const at = slots(shown.length);
-  const working = objectives.filter((o) => o.op === 'working').length;
-  const burn = objectives.length ? working / objectives.length : 0;
-  return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', overflow: 'visible' }}>
-        <defs>
-          <radialGradient id="ad-core"><stop offset="0" stopColor="#FFE7C2" /><stop offset="0.35" stopColor={C.clay} /><stop offset="1" stopColor="rgba(217,119,87,0)" /></radialGradient>
-          <linearGradient id="ad-flame" x1="1" x2="0"><stop offset="0" stopColor="#FFE7C2" /><stop offset="0.4" stopColor={C.clay} /><stop offset="1" stopColor="rgba(217,119,87,0)" /></linearGradient>
-          <pattern id="ad-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="rgba(255,255,255,0.035)" /></pattern>
-        </defs>
-        <rect width={W} height={H} fill="url(#ad-grid)" />
-        {/* Engines */}
-        {[120, 210].map((y) => (
-          <g key={y}>
-            <rect x={14} y={y - 13} width={44} height={26} rx={4} fill="#1d1c1a" stroke="rgba(217,119,87,0.4)" />
-            <path d={`M14 ${y - 9} L${14 - 18 - burn * 70} ${y} L14 ${y + 9} Z`} fill="url(#ad-flame)" opacity={0.25 + burn * 0.75}
-              style={{ transformOrigin: `14px ${y}px`, animation: burn ? 'ad-flicker 0.18s ease-in-out infinite alternate' : undefined }} />
-          </g>
-        ))}
-        {/* Hull */}
-        <path d={`M58 70 L470 34 Q600 60 628 ${H / 2} Q600 ${H - 60} 470 ${H - 34} L58 ${H - 70} Z`}
-          fill="rgba(30,29,27,0.85)" stroke="rgba(217,119,87,0.45)" strokeWidth={1.5} />
-        <path d={`M90 ${H / 2} H600`} stroke="rgba(217,119,87,0.12)" strokeDasharray="4 6" />
-        {/* Conduits */}
-        {shown.map((o, i) => {
-          const p = at[i], live = o.op === 'working', tone = TONE[o.op];
-          const d = `M${CORE.x} ${CORE.y} V${(CORE.y + p.y) / 2} H${p.x} V${p.y}`;
-          const l = o.track ? load(o.track) ?? 0 : 0;
-          return (
-            <g key={'c' + o.key}>
-              <path d={d} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={3} />
-              {o.op !== 'idle' && (
-                <path d={d} fill="none" stroke={tone} strokeWidth={live ? 2 + l * 3 : 1.5} strokeDasharray={live ? '6 8' : undefined}
-                  opacity={live ? 0.9 : 0.45} style={{ animation: live ? 'ad-flow 0.9s linear infinite' : undefined }} />
-              )}
-            </g>
-          );
-        })}
-        {/* Core: Claude */}
-        <circle cx={CORE.x} cy={CORE.y} r={44} fill="url(#ad-core)" opacity={0.35 + burn * 0.65} className="ad-breathe" style={{ animation: 'breathe 2.4s ease-in-out infinite', transformOrigin: `${CORE.x}px ${CORE.y}px` }} />
-        <circle cx={CORE.x} cy={CORE.y} r={26} fill="none" stroke={C.clay} strokeWidth={1.5} strokeDasharray="3 5"
-          style={{ transformOrigin: `${CORE.x}px ${CORE.y}px`, animation: `spark-spin ${working ? 3 : 12}s linear infinite` }} />
-        <text x={CORE.x} y={CORE.y + 8} textAnchor="middle" fontSize={24} fill="#FFE7C2">✻</text>
-        <text x={CORE.x} y={CORE.y + 60} textAnchor="middle" fontFamily={MONO} fontSize={10} letterSpacing="2" fill={C.dim}>CORE · CLAUDE</text>
-        {/* Stations */}
-        {shown.map((o, i) => {
-          const p = at[i], tone = TONE[o.op], focused = sel === i;
-          return (
-            <g key={o.key} onClick={() => onPick(i)} style={{ cursor: 'pointer' }}>
-              {focused && <polygon points={hex(p.x, p.y, 31)} fill="none" stroke={C.clay} strokeWidth={2.5} />}
-              <polygon points={hex(p.x, p.y, 24)} fill={o.op === 'idle' ? '#1b1a18' : `${tone}33`} stroke={tone} strokeWidth={1.5}
-                style={{ animation: o.op === 'needs' ? 'breathe 1s ease-in-out infinite' : o.op === 'working' ? 'breathe 2.2s ease-in-out infinite' : undefined, transformOrigin: `${p.x}px ${p.y}px` }} />
-              <text x={p.x} y={p.y + 5} textAnchor="middle" fontFamily={MONO} fontSize={13} fill={o.op === 'idle' ? C.faint : C.text}>
-                {o.op === 'needs' ? '!' : o.op === 'turn' ? '✓' : String(i + 1).padStart(2, '0')}
-              </text>
-              {focused && (
-                <text x={p.x} y={p.y < CORE.y ? p.y - 38 : p.y + 48} textAnchor="middle" fontFamily={MONO} fontSize={11} fill={C.clay}>
-                  {o.name.length > 26 ? o.name.slice(0, 25) + '…' : o.name}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {objectives.length > shown.length && <text x={W - 20} y={H - 12} textAnchor="end" fontFamily={MONO} fontSize={11} fill={C.dim}>+{objectives.length - shown.length} MORE</text>}
-      </svg>
     </div>
   );
 }

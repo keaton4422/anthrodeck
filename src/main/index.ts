@@ -11,7 +11,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { liveEvents, registerEngineIpc } from './engine/bridge';
 import { chime, news, pingKind, type Heard } from './pings';
 import type { LiveStatus } from '../renderer/types';
-import { canHandoff, listSteamGames, startHandoff, steamArt } from './steamGames';
+import { canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
+import { readBattery } from './battery';
 import { Beside, canBeside, realDeps } from './beside';
 import { ClaudePage } from './claudePage';
 import { defaultLocateDeps, locateEngine } from './engine/locate';
@@ -188,6 +189,17 @@ liveEvents.on('state', (st: LiveStatus) => {
 const canPlaySteam = () => !!beside || canHandoff().ok;
 ipcMain.handle('steam:list', () => ({ games: canPlaySteam() ? listSteamGames() : [], canPlay: canPlaySteam(), beside: !!beside }));
 ipcMain.handle('steam:art', (_, appid: string) => steamArt(appid));
+// The Steam games running now (however they were started), and quitting one without Steam's menu.
+ipcMain.handle('steam:running', async () => {
+  if (process.platform !== 'linux') return [];
+  const out = await new Promise<string>((resolve) => execFile('ps', ['-eo', 'pid=,args='], { timeout: 5000 }, (_e, o) => resolve(String(o ?? ''))));
+  const ids = runningAppIds(out);
+  if (!ids.length) return [];
+  const names = new Map(listSteamGames().map((g) => [g.appid, g.name]));
+  return ids.map((appid) => ({ appid, name: names.get(appid) ?? `App ${appid}` }));
+});
+ipcMain.handle('steam:quit', (_, appid: string) => (/^\d+$/.test(String(appid)) ? quitGame(String(appid)) : false));
+ipcMain.handle('battery:get', () => readBattery());
 ipcMain.handle('steam:state', () => beside?.state() ?? null);
 ipcMain.handle('steam:play', (_, appid: string, name: string) => {
   if (!/^\d+$/.test(appid)) return { ok: false, beside: false };

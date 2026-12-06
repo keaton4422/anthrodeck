@@ -10,7 +10,7 @@
 // started from the Deck, run on their own: see held.ts). A session running on the Deck itself
 // stops when AnthroDeck quits, so the game menu warns first.
 
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -220,4 +220,39 @@ export function canHandoff(): { ok: boolean; back: string | null; backApp: strin
   const back = process.env.SteamGameId ?? null;
   const backApp = process.env.SteamAppId ?? null;
   return { ok: process.platform === 'linux' && !!back && !!backApp && fs.existsSync('/usr/bin/systemd-run'), back, backApp };
+}
+
+// The Steam games running now, from their launchers ("reaper SteamLaunch AppId=NNN -- …").
+export function runningAppIds(psOut: string): string[] {
+  const ids = new Set<string>();
+  for (const line of psOut.split('\n')) {
+    const m = /\breaper\b.*\bSteamLaunch AppId=(\d+)(\s|$)/.exec(line);
+    if (m && m[1] !== '0') ids.add(m[1]);
+  }
+  return [...ids];
+}
+
+// Quit a running game without Steam's menu: end its launcher (Steam's reaper ends the game with
+// it), and if it's still there a few seconds later, make it.
+export function quitGame(appid: string, run = execFileText, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
+  const pids = async () => {
+    const out = await run('ps', ['-eo', 'pid=,args=']);
+    return out.split('\n').map((l) => l.trim()).filter((l) => new RegExp(`\\breaper\\b.*\\bSteamLaunch AppId=${appid}(\\s|$)`).test(l))
+      .map((l) => Number(l.split(/\s+/)[0])).filter((n) => n > 1);
+  };
+  return (async () => {
+    const first = await pids();
+    if (!first.length) return false;
+    // Its whole process group where it leads one (the game runs under it), else the launcher alone.
+    for (const p of first) { try { process.kill(-p, 'SIGTERM'); } catch { try { process.kill(p, 'SIGTERM'); } catch { /* gone */ } } }
+    for (let i = 0; i < 12; i++) { await wait(500); if (!(await pids()).length) return true; }
+    for (const p of await pids()) { try { process.kill(-p, 'SIGKILL'); } catch { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } } }
+    return true;
+  })();
+}
+
+function execFileText(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5000 }, (_e, out) => resolve(String(out ?? '')));
+  });
 }

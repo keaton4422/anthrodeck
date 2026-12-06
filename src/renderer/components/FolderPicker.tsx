@@ -15,7 +15,7 @@ interface Props {
   onCancel: () => void;
 }
 
-export default function FolderPicker({ title = 'Open a project folder', machine = 'local', padNav, onPick, onCancel }: Props) {
+export default function FolderPicker({ title = 'Open a Project Folder', machine = 'local', padNav, onPick, onCancel }: Props) {
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -72,7 +72,7 @@ export default function FolderPicker({ title = 'Open a project folder', machine 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => listing && onPick(listing.path)} disabled={!listing} style={btn(true)}>✓ Open this folder</button>
           <button onClick={() => { setCreating((c) => !c); setProblem(null); }} style={btn(false)}>
-            {creating ? 'Cancel new folder' : '＋ New folder here'}
+            {creating ? 'Cancel New Folder' : '＋ New Folder Here'}
           </button>
           <button onClick={onCancel} style={btn(false)}>Cancel</button>
         </div>

@@ -60,6 +60,18 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   // Where the bottom bar takes a screen's button hints (Home portals its legend there).
   const [hintsSlot, setHintsSlot] = useState<HTMLDivElement | null>(null);
+  // The Deck's battery, and a Steam game running now (the bottom bar can quit it): read every few seconds.
+  const [battery, setBattery] = useState<{ pct: number; charging: boolean } | null>(null);
+  const [runningGame, setRunningGame] = useState<{ appid: string; name: string } | null>(null);
+  useEffect(() => {
+    const read = () => {
+      void window.electronAPI.batteryGet().then(setBattery).catch(() => {});
+      void window.electronAPI.steamRunning().then((g) => setRunningGame(g[0] ?? null)).catch(() => {});
+    };
+    read();
+    const id = window.setInterval(read, 10_000);
+    return () => window.clearInterval(id);
+  }, []);
   const drawerOpen = false;   // the old project drawer is gone; kept as a name for the pad checks
   const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
   // Cards wait their turn: a live session on the remote computer can ask while this one does.
@@ -1086,6 +1098,14 @@ export default function App() {
         liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
         onCycleMode={cycleMode}
         hintsRef={setHintsSlot}
+        battery={battery}
+        game={runningGame}
+        onQuitGame={(appid) => {
+          void window.electronAPI.steamQuit(appid).then((ok) => {
+            showToast(ok ? 'Game quit.' : 'Couldn\'t quit the game.');
+            void window.electronAPI.steamRunning().then((g) => setRunningGame(g[0] ?? null));
+          });
+        }}
         onSettings={() => setShowSettings((s) => !s)}
         onCockpit={() => setCockpitOpen((s) => !s)}
         onHome={() => { setShowSettings(false); setShowHome(true); }}

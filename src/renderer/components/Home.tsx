@@ -6,7 +6,7 @@ import { useLive } from '../hooks/useLive';
 import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
 import { C, folderName, liveSource } from '../lib/ui';
-import { HomeBriefing, type Objective } from './HomeBriefing';
+import { HomeBriefing, BRIEF_COLS, type Objective } from './HomeBriefing';
 import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
 
 // Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
@@ -36,9 +36,9 @@ const VIEW_KEY = 'anthrodeck.homeView';
 // The board's lanes, left to right as work flows: waiting to be picked up, being worked on, and
 // done or waiting on the pilot.
 const LANES = [
-  { key: 'idle', title: 'Not running', color: '#8A8A8A', empty: 'Nothing parked.' },
+  { key: 'idle', title: 'Not Running', color: '#8A8A8A', empty: 'Nothing parked.' },
   { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
-  { key: 'done', title: 'Finished · needs you', color: C.clay, empty: 'Nothing waiting on you.' },
+  { key: 'done', title: 'Finished · Needs You', color: C.clay, empty: 'Nothing waiting on you.' },
 ] as const;
 function laneOf(item: Item): number {
   if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
@@ -245,7 +245,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         return;
       }
       if (st.view === 'briefing') {
-        if (dy) setSel(Math.max(0, Math.min(st.left.length - 1, st.sel + dy)));
+        // The instrument panel's grid: left/right within a row, up/down a row.
+        const i = st.sel + dx + dy * BRIEF_COLS;
+        if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / BRIEF_COLS) === Math.floor(st.sel / BRIEF_COLS))) setSel(i);
         return;
       }
       // The Kanban: up/down within a lane, left/right to the next lane with cards, at the same height.
@@ -325,7 +327,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             if (item.kind === 'continue' && current) {
               return (
                 <Row key="continue" focused={focused} index={i} onClick={go}>
-                  <Kicker color={C.clay}>Open here · this Deck</Kicker>
+                  <Kicker color={C.clay}>Open Here · This Deck</Kicker>
                   <Title>{current.title}</Title>
                   <Sub>{current.project ?? 'No project'}</Sub>
                 </Row>
@@ -336,7 +338,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} quiet={!busy && !item.session.said} index={i} onClick={go}>
                   <Kicker color={busy ? C.green : item.session.said ? C.clay : C.faint} pulse={busy}>
-                    {busy ? 'Working' : item.session.said ? 'Your turn' : 'Idle'}
+                    {busy ? 'Working' : item.session.said ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
                       const at = t && (busy ? t.busySince : lastBusyAt(t));
@@ -354,8 +356,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const s = item.entry.session;
               const tone = item.group === 'needs' ? C.amber : item.group === 'working' ? C.green : C.clay;
               const label = item.group === 'needs'
-                ? `Needs you${item.entry.waiting > 1 ? ` · ${item.entry.waiting} questions` : ''}`
-                : item.group === 'turn' ? 'Your turn' : 'Working';
+                ? `Needs You${item.entry.waiting > 1 ? ` · ${item.entry.waiting} questions` : ''}`
+                : item.group === 'turn' ? 'Your Turn' : 'Working';
               const line = item.group === 'needs' ? item.entry.ask : item.group === 'working' ? (s.tool ?? s.said) : s.said;
               return (
                 <Row key={`live-${s.sessionId}`} focused={focused} accent={item.group === 'needs'} index={i} onClick={go}>
@@ -413,7 +415,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             border: `1px solid ${starting ? C.clay : C.line}`, borderRadius: 10, padding: '8px 14px',
           }}
         >
-          <Glyph b="Y" /> ＋ New session
+          <Glyph b="Y" /> ＋ New Session
         </button>
       </div>
 
@@ -474,28 +476,28 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               return (
                 <Row key={`task-${item.env}`} focused={focused} accent onClick={go}>
                   <Title>＋ {item.env}</Title>
-                  <Sub>On your computer</Sub>
+                  <Sub>On Your Computer</Sub>
                 </Row>
               );
             }
             if (item.kind === 'open') {
               return (
                 <Row key="open" focused={focused} onClick={go}>
-                  <div style={{ fontSize: 17, color: C.dim }}>＋ Open another folder</div>
+                  <div style={{ fontSize: 17, color: C.dim }}>＋ Open Another Folder</div>
                 </Row>
               );
             }
             if (item.kind === 'back') {
               return (
                 <Row key="back" focused={focused} onClick={go}>
-                  <div style={{ fontSize: 17, color: C.dim }}>← All projects</div>
+                  <div style={{ fontSize: 17, color: C.dim }}>← All Projects</div>
                 </Row>
               );
             }
             if (item.kind === 'new') {
               return (
                 <Row key="new" focused={focused} accent onClick={go}>
-                  <Title>＋ New session</Title>
+                  <Title>＋ New Session</Title>
                   <Sub>A fresh Claude Code session in {item.name}</Sub>
                 </Row>
               );
@@ -528,12 +530,12 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         const legend = <>
         {starting ? <>
           <span><Glyph b="A" /> {shownProject ? 'Open' : 'Start'}</span>
-          <span><Glyph b="B" /> {shownProject ? 'All projects' : 'Close'}</span>
-          {remote && !shownProject && <span>◀ ▶ {machine === 'local' ? `Projects on ${remote.label}` : 'Projects on this Deck'}</span>}
+          <span><Glyph b="B" /> {shownProject ? 'All Projects' : 'Close'}</span>
+          {remote && !shownProject && <span>◀ ▶ {machine === 'local' ? `Projects on ${remote.label}` : 'Projects on This Deck'}</span>}
         </> : <>
           <span><Glyph b="A" /> Open</span>
-          <span><Glyph b="Y" /> New session</span>
-          {current && <span><Glyph b="B" /> Back to session</span>}
+          <span><Glyph b="Y" /> New Session</span>
+          {current && <span><Glyph b="B" /> Back to Session</span>}
           <span><Glyph b="X" /> Games</span>
           <span><Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}</span>
         </>}

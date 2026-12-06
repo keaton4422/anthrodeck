@@ -115,7 +115,7 @@ export default function TeachModal({ req, onContinue, onRedirect, redirectSignal
                 />
               )}
             </div>
-            <button onClick={submitRedirect} style={redirectBtn}>Send redirect</button>
+            <button onClick={submitRedirect} style={redirectBtn}>Send Redirect</button>
           </div>
         )}
       </div>

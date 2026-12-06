@@ -161,3 +161,4 @@ html, body, #root {
 }
 @keyframes ad-flow { to { stroke-dashoffset: -28; } }
 @keyframes ad-flicker { from { transform: scaleX(0.85); } to { transform: scaleX(1.08); } }
+@keyframes ad-scan { from { top: -26px; } to { top: 100%; } }

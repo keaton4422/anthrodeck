@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   steamArt: (appid: string) => ipcRenderer.invoke('steam:art', appid),
   steamPlay: (appid: string, name: string) => ipcRenderer.invoke('steam:play', appid, name),
   steamShow: (which: 'deck' | 'game') => ipcRenderer.invoke('steam:show', which),
+  steamRunning: () => ipcRenderer.invoke('steam:running'),
+  steamQuit: (appid: string) => ipcRenderer.invoke('steam:quit', appid),
+  batteryGet: () => ipcRenderer.invoke('battery:get'),
   steamState: () => ipcRenderer.invoke('steam:state'),
   onSteamPing: (cb: (why: string) => void) => {
     const h = (_: unknown, why: string) => cb(why);

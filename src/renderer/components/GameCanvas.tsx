@@ -430,13 +430,14 @@ export function GameMenu({
           <button onClick={onLeave} style={{
             padding: '10px 16px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
             border: '1px solid #2A2A2A', background: '#151515', color: '#ECECEC',
-          }}>{leaveLabel ?? '← Leave the game · back to your sessions'}</button>
+          }}>{leaveLabel ?? '← Leave the Game · Back to Your Sessions'}</button>
           {running && onResume && (
             <button data-resume onClick={onResume} style={{
               padding: '10px 16px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
               border: '1px solid #CC785C', background: '#2A1A14', color: '#ECECEC',
             }}>▶ Back to {running.name}</button>
           )}
+          {running && <QuitSteam game={running} />}
         </div>
         {section('REACTS TO CLAUDE', 'what Claude does shows up in the game', telemetry)}
         {section('FREE PLAY', 'something to do while you wait', freeplay)}
@@ -488,3 +489,25 @@ const hdrBtn: React.CSSProperties = {
   background: '#1A1A1A', border: '1px solid #333', borderRadius: 6,
   width: 30, height: 30, color: '#9A9A9A', cursor: 'pointer', fontSize: 14, flexShrink: 0,
 };
+
+// Quitting the Steam game from here, for when Steam's own menu won't open. Two presses: a game
+// quit this way doesn't save first.
+function QuitSteam({ game }: { game: { appid: string; name: string } }) {
+  const [armed, setArmed] = useState(false);
+  const [state, setState] = useState<'idle' | 'quitting' | 'done' | 'failed'>('idle');
+  const press = () => {
+    if (state === 'quitting') return;
+    if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 4000); return; }
+    setArmed(false); setState('quitting');
+    void window.electronAPI.steamQuit(game.appid).then((ok) => setState(ok ? 'done' : 'failed'));
+  };
+  return (
+    <button onClick={press} style={{
+      padding: '10px 16px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+      border: '1px solid #7a3a3a', background: armed ? '#E05252' : '#1d1414', color: armed ? '#141413' : '#E8A0A0',
+    }}>
+      {state === 'quitting' ? `Quitting ${game.name}…` : state === 'done' ? `${game.name} Quit` : state === 'failed' ? 'Couldn\'t Quit It'
+        : armed ? `Press Again to Quit ${game.name}` : `■ Quit ${game.name}`}
+    </button>
+  );
+}
