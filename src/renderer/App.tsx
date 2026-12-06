@@ -149,12 +149,18 @@ export default function App() {
   const [extendedThinking] = useStore<boolean>('extendedThinking', false);
   const [effort] = useStore<string>('effort', 'high');
 
-  const { projectPath, projectHost, files, refreshFiles, adoptProject } = useProject();
+  const { projectPath, projectHost, files, refreshFiles, adoptProject, reload: reloadProject } = useProject();
   // The remote computer from Settings (null when none is set up); reloaded when Settings closes.
   const [remoteTarget, setRemoteTarget] = useState<RemoteTarget | null>(null);
   const remoteLabelRef = useRef<string | null>(null);
   remoteLabelRef.current = remoteTarget?.label ?? null;
-  useEffect(() => { if (!showSettings) void window.electronAPI.remoteGet().then(setRemoteTarget); }, [showSettings]);
+  // Settings can forget the other computer, and the project that was on it goes too.
+  const settingsSeen = useRef(false);
+  useEffect(() => {
+    if (showSettings) { settingsSeen.current = true; return; }
+    void window.electronAPI.remoteGet().then(setRemoteTarget);
+    if (settingsSeen.current) reloadProject();
+  }, [showSettings, reloadProject]);
   const hostFor = (machine: Machine) => (machine === 'remote' ? remoteTarget?.host ?? null : null);
 
   const engineSettings = useMemo<EngineSettingsPayload>(

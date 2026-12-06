@@ -7,16 +7,16 @@ export function useProject() {
   const [files, setFiles] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Load saved project on mount
-  useEffect(() => {
-    window.electronAPI.projectGet().then((p) => {
-      if (p) {
-        setProjectPath(p);
-        refreshFiles(p);
-      }
+  // The saved project: on mount, and again after Settings may have dropped it (forgetting the
+  // computer it was on).
+  const reload = useCallback(() => {
+    void window.electronAPI.projectGet().then((p) => {
+      setProjectPath(p ?? null);
+      if (p) refreshFiles(p); else setFiles([]);
     });
     void window.electronAPI.projectHost().then(setProjectHost);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(reload, [reload]);
 
   const refreshFiles = useCallback(async (overridePath?: string) => {
     const root = overridePath ?? projectPath;
@@ -50,5 +50,5 @@ export function useProject() {
     await refreshFiles(p);
   }, [refreshFiles]);
 
-  return { projectPath, projectHost, files, loading, openFolder, refreshFiles, adoptProject };
+  return { projectPath, projectHost, files, loading, openFolder, refreshFiles, adoptProject, reload };
 }
