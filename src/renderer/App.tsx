@@ -36,7 +36,7 @@ import { useSeason } from './hooks/useSeason';
 import { DRIVE_MODE_LABELS, nextDriveMode, normalizeModel } from '../main/engine/config';
 import { useVoice } from './hooks/useVoice';
 import { useLive } from './hooks/useLive';
-import { ClaudePage, type PageFor } from './components/ClaudePage';
+import { ClaudePage, KeyboardGone, type PageFor } from './components/ClaudePage';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useLocalVoice } from './hooks/useLocalVoice';
 import { useGamepad } from './hooks/useGamepad';
@@ -765,9 +765,19 @@ export default function App() {
       raf = requestAnimationFrame(poll);
     };
     raf = requestAnimationFrame(poll);
+    // Steam's keyboard may take the window's focus while it's up: getting it back means it went away.
+    let away = false;
+    const blur = () => { away = true; };
+    const focus = () => { if (away) down(); };
     window.addEventListener('focusout', down);
     window.addEventListener('keydown', onKey, true);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('focusout', down); window.removeEventListener('keydown', onKey, true); };
+    window.addEventListener('blur', blur);
+    window.addEventListener('focus', focus);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('focusout', down); window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', blur); window.removeEventListener('focus', focus);
+    };
   }, [kbUp]);
 
   // L1 + face button fires a meta action instead of the button's normal job. Returns true when the
@@ -1001,6 +1011,7 @@ export default function App() {
 
   return (
     <div className="app-root" style={kbUp ? { paddingBottom: '44vh', boxSizing: 'border-box' } : undefined}>
+      {kbUp && <KeyboardGone onTap={() => setKbUp(false)} />}
       <StatusBar
         isListening={dictationListening}
         isTranscribing={transcribing}

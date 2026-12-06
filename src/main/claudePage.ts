@@ -165,6 +165,10 @@ export const PAD_JS = `(() => {
     if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches(BOXES)) setTimeout(() => tell('typed'), 80);
   }, true);
   document.addEventListener('focusout', (e) => { if (e.target && e.target.matches && e.target.matches(BOXES)) tell('typed'); }, true);
+  // Steam's keyboard may take the window's focus while it's up: getting it back means it went away.
+  let away = false;
+  window.addEventListener('blur', () => { away = true; });
+  window.addEventListener('focus', () => { if (away) { away = false; tell('typed'); } });
   const CONTROL = 'button, a[href], [role=button], [role=option], [role^=menuitem], [role=radio], [role=checkbox], [role=tab], [role=switch], input:not([type=hidden]), select, textarea, [contenteditable="true"], summary';
   const BOX = 'textarea, [contenteditable="true"], input:not([type=hidden]):not([type=checkbox]):not([type=radio])';
   const label = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().split('\\n')[0];
@@ -308,6 +312,7 @@ export interface ClaudePageDeps {
   remember: (ref: string, url: string) => void;
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
+  onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
 }
 
 // What the page is open for: a session (found by name once signed in), signing in to claude.ai
@@ -466,7 +471,7 @@ export class ClaudePage {
   }
 
   private show(space: Rectangle): WebContentsView {
-    this.typing = false;
+    if (this.typing) { this.typing = false; this.deps.onTypingChanged?.(false); }
     if (!this.view) this.view = this.make();
     const view = this.view;
     if (!this.win.contentView.children.includes(view)) this.win.contentView.addChildView(view);
@@ -507,6 +512,7 @@ export class ClaudePage {
     if (this.typing === on) return;
     this.typing = on;
     if (this.space) this.place(this.space);
+    this.deps.onTypingChanged?.(on);
     if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 150);
   }
 

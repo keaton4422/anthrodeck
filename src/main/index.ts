@@ -215,6 +215,7 @@ function page(): ClaudePage | null {
       remember: (ref, url) => store.set('claudePages', { ...(store.get('claudePages', {}) as Record<string, string>), [ref]: url }),
       onClose: () => win.webContents.send('claude:closed'),
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
+      onTypingChanged: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:typing', on); },
     });
     win.on('closed', () => { claudePage = null; });
   }
@@ -241,6 +242,8 @@ ipcMain.on('claude:learn', (_, list: unknown) => {
   void page()?.learn(sessions);
 });
 ipcMain.on('claude:hide', () => claudePage?.hide());
+// Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
+ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
 ipcMain.on('claude:scroll', (_, dy: number) => claudePage?.scroll(Number(dy) || 0));
 ipcMain.handle('claude:box', async () => {
