@@ -85,8 +85,8 @@ function Row({ o, focused, index, onClick }: { o: Objective; focused: boolean; i
   const tone = TONE[o.op];
   return (
     <button ref={el} onClick={onClick} style={{
-      display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr) auto', alignItems: 'center', gap: 12, textAlign: 'left', cursor: 'pointer',
-      padding: '9px 12px', font: 'inherit', color: C.text, borderRadius: 3,
+      display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', alignItems: 'center', gap: 10, textAlign: 'left', cursor: 'pointer',
+      padding: '7px 10px', font: 'inherit', color: C.text, borderRadius: 3, flexShrink: 0,
       background: focused ? 'linear-gradient(90deg, rgba(217,119,87,0.22), rgba(217,119,87,0.03))' : 'rgba(255,255,255,0.015)',
       border: `1px solid ${focused ? C.clay : 'transparent'}`, borderLeft: `3px solid ${tone}`,
       boxShadow: focused ? '0 0 18px rgba(217,119,87,0.18)' : 'none',
@@ -94,12 +94,14 @@ function Row({ o, focused, index, onClick }: { o: Objective; focused: boolean; i
     }}>
       <span style={{ color: tone, fontSize: 16, textAlign: 'center', animation: o.op === 'working' || o.op === 'needs' ? 'breathe 2.2s ease-in-out infinite' : undefined }}>{MARK[o.op]}</span>
       <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 17, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: o.op === 'idle' && !focused ? 0.7 : 1 }}>{o.name}</span>
-        <span style={{ display: 'block', fontFamily: MONO, fontSize: 11.5, letterSpacing: '0.14em', color: tone, marginTop: 2 }}>
-          {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{status(o) ? ` · ${status(o)}` : ''}{o.meta ? ` · ${o.meta.toUpperCase()}` : ''}
+        <span style={{ display: 'block', fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: o.op === 'idle' && !focused ? 0.7 : 1 }}>{o.name}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, minWidth: 0 }}>
+          <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.1em', color: tone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+            {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{status(o) ? ` · ${status(o)}` : ''}
+          </span>
+          <span style={{ marginLeft: 'auto', flexShrink: 0 }}><RowGauge o={o} /></span>
         </span>
       </span>
-      <RowGauge o={o} />
     </button>
   );
 }
@@ -116,7 +118,7 @@ function status(o: Objective): string {
 // The row's right side: its last hour of work as bars (taller: busier), lit while it's working.
 function RowGauge({ o }: { o: Objective }) {
   if (!o.track || o.track.samples.length < 2) return o.op === 'working' ? <Progress /> : <span />;
-  return <Spark values={spark(o.track, Date.now(), 18)} tone={TONE[o.op]} live={o.op === 'working'} height={18} bar={4} />;
+  return <Spark values={spark(o.track, Date.now(), 12)} tone={TONE[o.op]} live={o.op === 'working'} height={12} bar={3} />;
 }
 
 function Spark({ values, tone, live, height, bar }: { values: (number | null)[]; tone: string; live: boolean; height: number; bar: number }) {
