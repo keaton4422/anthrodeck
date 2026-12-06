@@ -88,16 +88,18 @@ export function StatusBar({
       </button>
 
       {/* The screen's hints (Home puts its legend here). */}
-      <div ref={hintsRef} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 20, fontSize: 15, color: '#8A8A8A', overflow: 'hidden', whiteSpace: 'nowrap' }} />
+      <div ref={hintsRef} data-bar-hints style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 20, fontSize: 15, color: '#8A8A8A', overflow: 'hidden', whiteSpace: 'nowrap' }} />
 
-      {isListening && (
+      {/* What Claude or the mic is doing: a fixed slot, so the buttons beside it never shift. */}
+      <span style={{ width: 118, display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
+        {isListening && (
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#E05252', fontWeight: 600, letterSpacing: '0.08em' }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#E05252', animation: 'blink 0.8s step-end infinite' }} />
           LISTENING
         </span>
       )}
-      {isTranscribing && !isListening && <span style={{ fontSize: 12, color: '#6A8CC7', fontWeight: 600 }}>…Transcribing</span>}
-      {isStreaming && !isListening && !isTranscribing && (
+        {isTranscribing && !isListening && <span style={{ fontSize: 12, color: '#6A8CC7', fontWeight: 600 }}>…Transcribing</span>}
+        {isStreaming && !isListening && !isTranscribing && (
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: '#9A9A9A' }}>
           <span className="streaming-dot-1" style={{ width: 5, height: 5, borderRadius: '50%', background: '#CC785C' }} />
           <span className="streaming-dot-2" style={{ width: 5, height: 5, borderRadius: '50%', background: '#CC785C' }} />
@@ -105,6 +107,7 @@ export function StatusBar({
           Working
         </span>
       )}
+      </span>
       {!engineReady && !isListening && !isStreaming && <span style={{ fontSize: 12, color: '#E05252' }}>⚠ Claude Code Not Installed</span>}
       {/* '' : a Remote Control session on another computer, whose mode the Deck can't know. */}
       {liveMode === '' ? null : liveMode !== undefined ? <LiveModePill mode={liveMode} /> : <ModePill mode={mode} onClick={onCycleMode} />}

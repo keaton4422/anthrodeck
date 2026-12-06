@@ -164,3 +164,13 @@ html, body, #root {
 @keyframes ad-scan { from { top: -26px; } to { top: 100%; } }
 @keyframes ad-flash { 0% { filter: brightness(1.25); } 100% { filter: brightness(0.55); } }
 @keyframes ad-hum { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18); } }
+
+/* ─── Smooth, never jumpy ─────────────────────────────────────────────────────
+   Numbers keep their width as they tick; screens and the bar's buttons fade in; nothing pops. */
+body { font-variant-numeric: tabular-nums; }
+.ad-screen { animation: ad-screen-in 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes ad-screen-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+[data-bar-hints] > * { animation: ad-fade 0.2s ease-out both; }
+@keyframes ad-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ad-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes ad-glow { 0%, 100% { filter: brightness(1.15); } 50% { filter: brightness(0.7); } }

@@ -409,7 +409,7 @@ export function GameMenu({
   );
 
   return (
-    <div style={{
+    <div className="ad-screen" style={{
       // Solid: a see-through backdrop let the cockpit header ghost through behind the title.
       position: 'absolute', inset: 0, zIndex: 5, background: '#0A0B0D',
       display: 'flex', justifyContent: 'center', padding: '12px 14px',

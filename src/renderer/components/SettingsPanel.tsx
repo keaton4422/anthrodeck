@@ -187,7 +187,7 @@ export function SettingsPanel({
     >
       {/* Centred with auto margins, not align-items: a centred flex child taller than the panel
           overflows upward and its top can never be scrolled back into view. */}
-      <div style={{
+      <div className="ad-screen" style={{
         margin: 'auto', background: '#1A1A1A', border: '1px solid #3A3A3A', borderRadius: 14, padding: 32,
         width: '100%', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 26,
       }}>
