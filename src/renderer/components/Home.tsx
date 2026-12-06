@@ -6,26 +6,27 @@ import { useLive } from '../hooks/useLive';
 import { Glyph } from './Glyph';
 import { C, folderName, liveSource } from '../lib/ui';
 
-// Home: the cockpit's landing screen, a queue of what needs the pilot. On the left, every session
-// in the order it needs a thumb: waiting on an answer (with the question), then the pilot's turn
-// (Claude finished: what it last said), then the ones Claude is working in, and the session open
-// here. On the right, the way to start or resume work: the projects (the folders Claude Code has
-// worked in) with their git state, and A on one opens its sessions. Same schema as Claude Desktop,
-// driven like a console; no dashboard numbers, only things to act on.
+// Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
+// the order it needs a thumb: waiting on an answer (with the question), what Claude is working in,
+// the session open here, then the pilot's turns (what Claude last said). A opens one to carry on.
+// Same schema as Claude Desktop, driven like a console; only things to act on.
 //
-// Built for the pad first: two columns, the D-pad moves (up/down within a column, left/right
-// between them), A goes. App forwards pad input through the `HomeNav` handle; arrow keys and Enter
-// work too.
+// Starting something is the exception, so it's one button (Y, or tap ＋ New session): a sheet with
+// the folders the pilot's computers offer over Remote Control, this Deck's projects (A on one shows
+// its sessions to resume, or a new one), and any other folder.
 //
-// The queue covers the other computer's running sessions (main/live.ts): their approvals and
-// questions also pop up as cards wherever the pilot is, and A opens one on the live session screen
-// to follow it and send it messages. The projects column shows one computer at a time: Y switches.
+// Built for the pad first: the D-pad moves across the board, A goes. App forwards pad input through
+// the `HomeNav` handle; arrow keys and Enter work too.
 
 export interface HomeNav {
   move(dx: number, dy: number): void;
   activate(): void;
-  switchMachine(): void;
+  newSession(): void;   // Y: open or close the New session sheet
+  back(): boolean;      // B: true when the sheet took it (back a step, or closed)
 }
+
+// The board's columns.
+const COLS = 2;
 
 interface Props {
   projectPath: string | null;
@@ -69,8 +70,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   // Both computers' projects: the shown one drives the columns, both feed the readout.
   const [walls, setWalls] = useState<Record<Machine, PitWall | null>>(
     { local: wallCache.local?.wall ?? null, remote: wallCache.remote?.wall ?? null });
-  const [col, setCol] = useState(0);
-  const [row, setRow] = useState<[number, number]>([0, 0]);
+  const [sel, setSel] = useState(0);        // the board's focused card
+  const [starting, setStarting] = useState(false);   // the New session sheet is open
+  const [pick, setPick] = useState(0);      // the sheet's focused row
   const [remote, setRemote] = useState<RemoteTarget | null>(null);
   // Start on the computer the open project is on.
   const [machine, setMachine] = useState<Machine>(projectHost ? 'remote' : 'local');
@@ -87,7 +89,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     setWalls((ws) => ({ ...ws, [m]: w }));
   }), []);
   useEffect(() => {
-    setRow([0, 0]); setCol(0); setDrilled(null);
+    setPick(0); setDrilled(null);
     void load(machine);
   }, [machine, load]);
   // Is this path the open project, on the computer being shown?
@@ -161,11 +163,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     { kind: 'open' } as Item,
   ], [shownProject, projects, envs]);
 
-  const columns = [left, right];
-
   const activate = useCallback((item: Item | undefined) => {
     if (!item) return;
-    touched.current = true;
+    if (item.kind === 'open' || item.kind === 'new' || item.kind === 'session' || item.kind === 'task') setStarting(false);
     if (item.kind === 'continue') onContinue();
     else if (item.kind === 'open') onOpenFolder(machine);
     else if (item.kind === 'new') onNew(item.cwd, machine);
@@ -179,39 +179,43 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     else if (item.kind === 'live') onOpenLive(item.entry.session);
     else if (item.kind === 'rc') onOpenRc(item.session);
     else if (item.kind === 'task') onNewTask(item.env);
-    else if (item.kind === 'calm') { setCol(1); setRow((r) => [r[0], 0]); }
-    else if (item.kind === 'project') { setDrilled(item.project.cwd); setCol(1); setRow((r) => [r[0], 0]); }
+    else if (item.kind === 'calm') { setStarting(true); setPick(0); }
+    else if (item.kind === 'project') { setDrilled(item.project.cwd); setPick(0); }
     else if (item.kind === 'back') {
       const at = projects.findIndex((p) => p.cwd === drilled);
-      setDrilled(null); setCol(1); setRow((r) => [r[0], Math.max(0, at)]);
+      setDrilled(null); setPick(Math.max(0, envs.length + at));
     }
-  }, [onContinue, onOpenFolder, onNew, onResume, onOpenLive, onOpenRc, onNewTask, machine, wall, live, projects, drilled]);
+  }, [onContinue, onOpenFolder, onNew, onResume, onOpenLive, onOpenRc, onNewTask, machine, wall, live, projects, drilled, envs]);
 
-  const touched = useRef(false);
-  const stateRef = useRef({ col, row, columns });
-  stateRef.current = { col, row, columns };
+  const stateRef = useRef({ sel, pick, starting, left, right, drilled });
+  stateRef.current = { sel, pick, starting, left, right, drilled };
 
   // One set of moves for the pad (through the HomeNav handle) and the keyboard.
   const nav = useMemo<HomeNav>(() => ({
     move(dx, dy) {
-      touched.current = true;
-      const { col: c, row: r, columns: cols } = stateRef.current;
-      if (dx) {
-        const next = Math.max(0, Math.min(1, c + dx));
-        if (next !== c && cols[next].length) { setCol(next); if (next === 1) setRow([r[0], 0]); }
+      const st = stateRef.current;
+      if (st.starting) {
+        // Left/right: the other computer's projects (over SSH), when there is one.
+        if (dx) { if (remote && !st.drilled) setMachine((m) => (dx > 0 ? 'remote' : 'local')); return; }
+        setPick(Math.max(0, Math.min(st.right.length - 1, st.pick + dy)));
         return;
       }
-      const len = cols[c].length;
-      if (!len) return;
-      const i = Math.max(0, Math.min(len - 1, r[c] + dy));
-      setRow(c === 0 ? [i, r[1]] : [r[0], i]);
+      const i = st.sel + dx + dy * COLS;
+      if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / COLS) === Math.floor(st.sel / COLS))) setSel(i);
     },
     activate() {
-      const { col: c, row: r, columns: cols } = stateRef.current;
-      activate(cols[c][r[c]]);
+      const st = stateRef.current;
+      activate(st.starting ? st.right[st.pick] : st.left[st.sel]);
     },
-    switchMachine() {
-      if (remote) setMachine((m) => (m === 'local' ? 'remote' : 'local'));
+    newSession() {
+      setStarting((o) => !o); setPick(0); setDrilled(null);
+    },
+    back() {
+      const st = stateRef.current;
+      if (!st.starting) return false;
+      if (st.drilled) activate({ kind: 'back' });
+      else setStarting(false);
+      return true;
     },
   }), [activate, remote]);
   useImperativeHandle(ref, () => nav, [nav]);
@@ -230,16 +234,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     return () => window.removeEventListener('keydown', onKey);
   }, [nav]);
 
-  // Nothing in the queue: the cursor starts on the projects instead, and comes back to the queue
-  // when something arrives in it (the live sessions load a moment after Home), unless the pilot has
-  // moved it since.
-  const calm = left[0]?.kind === 'calm';
-  useEffect(() => {
-    if (calm && col === 0) setCol(1);
-    else if (!calm && !touched.current) { setCol(0); setRow((r) => [0, r[1]]); }
-  }, [calm, col]);
-  const isFocused = (c: number, i: number) => col === c && row[c] === i;
-  const other = remote ? (machine === 'local' ? remote.label : 'This Deck') : null;
+  // The board shrank (a session ended): keep the cursor on it.
+  useEffect(() => { if (sel >= left.length) setSel(Math.max(0, left.length - 1)); }, [sel, left.length]);
   const needs = queue.needs.length;
   const working = queue.working.length + rc.busy.length;
   const workingText = working ? `Claude is working in ${working} session${working === 1 ? '' : 's'}` : '';
@@ -248,15 +244,27 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     : workingText || (queue.turn.length || current || rc.idle.length ? 'Nothing waiting on an answer' : 'All quiet');
 
   return (
-    <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '18px 28px 0', gap: 16 }}>
-      <div style={{ fontSize: 26, fontWeight: 700, color: needs ? C.amber : C.text }}>{headline}</div>
+    <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '18px 28px 0', gap: 16, position: 'relative' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 26, fontWeight: 700, color: needs ? C.amber : C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{headline}</div>
+        <button
+          onClick={() => nav.newSession()}
+          style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', font: 'inherit',
+            fontSize: 17, fontWeight: 600, color: C.text, background: starting ? C.clayBg : C.panel,
+            border: `1px solid ${starting ? C.clay : C.line}`, borderRadius: 10, padding: '8px 14px',
+          }}
+        >
+          <Glyph b="Y" /> ＋ New session
+        </button>
+      </div>
 
-      <div style={{ flex: 1, display: 'grid', gridTemplateColumns: calm ? 'minmax(0, 4fr) minmax(0, 8fr)' : 'minmax(0, 7fr) minmax(0, 5fr)', gap: 22, minHeight: 0 }}>
-        {/* The queue */}
-        <Column title="YOUR SESSIONS">
+      {/* The board: every session, in the order it needs the pilot. */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 6px 12px 2px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: 12, alignItems: 'stretch' }}>
           {left.map((item, i) => {
-            const focused = isFocused(0, i);
-            const go = () => { setCol(0); setRow([i, row[1]]); activate(item); };
+            const focused = !starting && sel === i;
+            const go = () => { setSel(i); activate(item); };
             if (item.kind === 'continue' && current) {
               return (
                 <Row key="continue" focused={focused} onClick={go}>
@@ -271,12 +279,10 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} onClick={go}>
                   <Kicker color={busy ? C.green : item.session.said ? C.clay : C.dim}>
-                    {busy ? 'WORKING' : item.session.said ? 'YOUR TURN' : 'IDLE'} <span style={{ color: C.faint, fontWeight: 600 }}>· ANOTHER COMPUTER</span>
+                    {busy ? 'WORKING' : item.session.said ? 'YOUR TURN' : 'IDLE'}
                   </Kicker>
                   <Title>{item.session.name}</Title>
-                  {item.session.said
-                    ? <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>
-                    : <Sub>A to message it</Sub>}
+                  {item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
                 </Row>
               );
             }
@@ -304,25 +310,33 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               );
             }
             return (
-              <div key="calm" style={{ fontSize: 17, color: C.dim, lineHeight: 1.5, padding: '8px 4px' }}>
+              <div key="calm" style={{ gridColumn: '1 / -1', fontSize: 17, color: C.dim, lineHeight: 1.5, padding: '8px 4px' }}>
                 {remote
                   ? live?.connected
-                    ? <>Nothing needs you. Start something on the right.</>
+                    ? <>Nothing running. <Glyph b="Y" /> starts a new session.</>
                     : <>Connecting to {remote.label}…</>
-                  : <>Nothing needs you. Start something on the right. Sessions on your other computers show here once Remote Control is on in Claude Code there.</>}
+                  : <>Nothing running. <Glyph b="Y" /> starts a new session. Sessions on your other computers show here once Remote Control is on in Claude Code there.</>}
                 {queue.quiet > 0 && <div style={{ fontSize: 15, color: C.faint, marginTop: 6 }}>{queue.quiet} older idle session{queue.quiet === 1 ? '' : 's'} on {remote?.label}</div>}
               </div>
             );
           })}
-        </Column>
+        </div>
+      </div>
 
-        {/* Start or resume */}
-        <Column title={shownProject ? shownProject.name.toUpperCase() : machine === 'remote' && remote ? `START ON ${remote.label.toUpperCase()}` : 'START A SESSION'}>
+      {/* New session: the folders to start in, this Deck's projects, any other folder. */}
+      {starting && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setStarting(false); }}
+          style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', paddingTop: 70, zIndex: 5 }}
+        >
+          <div style={{ width: 'min(720px, 90%)', maxHeight: 'calc(100% - 140px)', display: 'flex', background: '#1f1e1b', border: `1px solid ${C.line}`, borderRadius: 14, padding: '16px 16px 6px', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+              <Column title={shownProject ? shownProject.name.toUpperCase() : machine === 'remote' && remote ? `NEW SESSION · ${remote.label.toUpperCase()}` : 'NEW SESSION'}>
           {machine === 'remote' && !wall && <Sub>Connecting to {remote?.label ?? 'your other computer'}…</Sub>}
           {wall?.error && <div style={{ fontSize: 15, color: C.amber }}>Couldn&apos;t read Claude Code&apos;s sessions on {where}: {wall.error}</div>}
           {right.map((item, i) => {
-            const focused = isFocused(1, i);
-            const go = () => { setCol(1); setRow([row[0], i]); activate(item); };
+            const focused = pick === i;
+            const go = () => { setPick(i); activate(item); };
             if (item.kind === 'project') {
               const p = item.project;
               return (
@@ -338,8 +352,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             if (item.kind === 'task') {
               return (
                 <Row key={`task-${item.env}`} focused={focused} accent onClick={go}>
-                  <Title>＋ New task in {item.env}</Title>
-                  <Sub>On your computer, over Remote Control</Sub>
+                  <Title>＋ {item.env}</Title>
+                  <Sub>On your computer</Sub>
                 </Row>
               );
             }
@@ -382,18 +396,27 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             }
             return null;
           })}
-        </Column>
-      </div>
+              </Column>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* The console's button legend. */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 24, padding: '10px 2px 12px', borderTop: `1px solid ${C.line}`,
         fontSize: 16, color: C.dim,
       }}>
-        <span><Glyph b="A" /> Open</span>
-        {current && <span><Glyph b="B" /> Back to session</span>}
-        {other && <span><Glyph b="Y" /> Projects on {other}</span>}
-        <span><Glyph b="X" /> Games</span>
+        {starting ? <>
+          <span><Glyph b="A" /> {shownProject ? 'Open' : 'Start'}</span>
+          <span><Glyph b="B" /> {shownProject ? 'All projects' : 'Close'}</span>
+          {remote && !shownProject && <span>◀ ▶ {machine === 'local' ? `Projects on ${remote.label}` : 'Projects on this Deck'}</span>}
+        </> : <>
+          <span><Glyph b="A" /> Open</span>
+          <span><Glyph b="Y" /> New session</span>
+          {current && <span><Glyph b="B" /> Back to session</span>}
+          <span><Glyph b="X" /> Games</span>
+        </>}
         <span style={{ marginLeft: 'auto' }}><Glyph b="Menu" /> Settings</span>
       </div>
     </div>
