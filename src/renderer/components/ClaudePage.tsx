@@ -3,6 +3,7 @@ import type { RcSession } from '../types';
 import { Glyph, withGlyphs } from './Glyph';
 import { C } from '../lib/ui';
 import { settlePad } from '../lib/shown';
+import { TermLoader } from './TermLoader';
 
 // A Remote Control session's own claude.ai page (main/claudePage.ts): its whole transcript,
 // prompts and approvals, with nothing installed on the computer it runs on. The main process
@@ -60,8 +61,12 @@ export function ClaudePage({ session, covered, onBack }: Props) {
         }}><Glyph b="B" /> Back</button>
       </div>
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
-      <div ref={spot} style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#262624' }}>
-        <span style={{ fontSize: 15, color: C.dim }}>{session.ref || session.env ? `Opening ${session.name}…` : ''}</span>
+      <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
+        {session.ref
+          ? <TermLoader command={`claude open "${session.name}"`} steps={['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
+          : session.env
+            ? <TermLoader command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
+            : null}
       </div>
     </div>
   );

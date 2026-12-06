@@ -76,6 +76,14 @@ const TIDY_JS = `(() => {
   if (rail && rail.getAttribute('aria-pressed') === 'true') rail.click();
   return !!label('Show sidebar');
 })()`;
+// Whether a session's page has drawn: its message box is up and nothing is still a placeholder.
+// Shown before that, the pilot would watch claude.ai's own loading skeletons.
+const SETTLED_JS = `(() => {
+  const box = [...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.offsetParent);
+  const busy = [...document.querySelectorAll('[aria-busy="true"], [class*="animate-pulse"], [class*="skeleton"], [role=progressbar]')]
+    .some((e) => e.offsetParent && e.getBoundingClientRect().height > 8);
+  return box && !busy;
+})()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
 // The folders Remote Control offers ("… of N sessions"). claude.ai lists them behind a Folder button
@@ -341,7 +349,7 @@ export class ClaudePage {
       const url = wc.getURL();
       if (/\/code\/session_/.test(url)) {
         const finding = this.finding;
-        void this.tidy(wc).then(() => { if (finding === this.finding) this.reveal(); });
+        void this.tidy(wc).then(() => this.settle(wc)).then(() => { if (finding === this.finding) this.reveal(); });
       }
       const t = this.target;
       if (t === 'engine' || !pastSignIn(url)) { this.reveal(); return; }   // signing in: the pilot's to see
@@ -351,7 +359,7 @@ export class ClaudePage {
     };
     wc.on('did-navigate', arrived);
     wc.on('did-navigate-in-page', arrived);
-    view.setBackgroundColor('#262624');
+    view.setBackgroundColor('#141413');
     return view;
   }
 
@@ -536,7 +544,16 @@ export class ClaudePage {
     }
   }
 
-  // claude.ai's session list draws after the page loads (and only once signed in), so look a few
+  // Until the page has drawn (SETTLED_JS), at most a few seconds; then a beat for it to paint.
+  private async settle(wc: WebContents): Promise<void> {
+    for (let i = 0; i < 20 && !wc.isDestroyed(); i++) {
+      if (await wc.executeJavaScript(SETTLED_JS).catch(() => true)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+    // claude.ai's session list draws after the page loads (and only once signed in), so look a few
   // times. Not found: the list stays up for the pilot to pick from.
   private async find(finding: number, t: { ref: string; name: string; found: boolean }): Promise<void> {
     const wc = this.view?.webContents;
