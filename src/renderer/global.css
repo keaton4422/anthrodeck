@@ -145,3 +145,17 @@ html, body, #root {
   outline-offset: 3px;
   border-radius: 8px;
 }
+
+/* ─── Cockpit: Home's living bits ──────────────────────────────────────────── */
+@keyframes breathe {
+  0%, 100% { opacity: 1;   transform: scale(1);    box-shadow: 0 0 0 0 currentColor; }
+  50%      { opacity: 0.55; transform: scale(0.82); box-shadow: 0 0 10px 1px currentColor; }
+}
+@keyframes spark-spin { to { transform: rotate(360deg); } }
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-breathe, .ad-spark { animation: none !important; }
+}

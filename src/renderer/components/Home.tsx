@@ -238,15 +238,25 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   useEffect(() => { if (sel >= left.length) setSel(Math.max(0, left.length - 1)); }, [sel, left.length]);
   const needs = queue.needs.length;
   const working = queue.working.length + rc.busy.length;
-  const workingText = working ? `Claude is working in ${working} session${working === 1 ? '' : 's'}` : '';
-  const headline = needs
-    ? [`${needs} session${needs === 1 ? '' : 's'} need${needs === 1 ? 's' : ''} you`, workingText].filter(Boolean).join(' · ')
-    : workingText || (queue.turn.length || current || rc.idle.length ? 'Nothing waiting on an answer' : 'All quiet');
+  const turns = queue.turn.length + rc.idle.filter((r) => r.said).length;
+  const hour = new Date().getHours();
+  const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const summary = [
+    needs ? `${needs} waiting on you` : '',
+    working ? `${working} humming along` : '',
+    turns ? `${turns} ready for your next move` : '',
+  ].filter(Boolean).join(' · ') || (left[0]?.kind === 'calm' ? 'Nothing running yet' : 'All caught up. Nothing waiting on you');
 
   return (
     <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '18px 28px 0', gap: 16, position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-        <div style={{ flex: 1, minWidth: 0, fontSize: 26, fontWeight: 700, color: needs ? C.amber : C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{headline}</div>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
+            <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
+          </div>
+        </div>
         <button
           onClick={() => nav.newSession()}
           style={{
@@ -267,8 +277,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             const go = () => { setSel(i); activate(item); };
             if (item.kind === 'continue' && current) {
               return (
-                <Row key="continue" focused={focused} onClick={go}>
-                  <Kicker color={C.clay}>OPEN HERE · THIS DECK</Kicker>
+                <Row key="continue" focused={focused} index={i} onClick={go}>
+                  <Kicker color={C.clay}>Open here · this Deck</Kicker>
                   <Title>{current.title}</Title>
                   <Sub>{current.project ?? 'No project'}</Sub>
                 </Row>
@@ -277,9 +287,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             if (item.kind === 'rc') {
               const busy = item.session.status === 'busy';
               return (
-                <Row key={`rc-${item.session.ref}`} focused={focused} onClick={go}>
-                  <Kicker color={busy ? C.green : item.session.said ? C.clay : C.dim}>
-                    {busy ? 'WORKING' : item.session.said ? 'YOUR TURN' : 'IDLE'}
+                <Row key={`rc-${item.session.ref}`} focused={focused} quiet={!busy && !item.session.said} index={i} onClick={go}>
+                  <Kicker color={busy ? C.green : item.session.said ? C.clay : C.faint} pulse={busy}>
+                    {busy ? 'Working' : item.session.said ? 'Your turn' : 'Idle'}
                   </Kicker>
                   <Title>{item.session.name}</Title>
                   {item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
@@ -290,12 +300,12 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const s = item.entry.session;
               const tone = item.group === 'needs' ? C.amber : item.group === 'working' ? C.green : C.clay;
               const label = item.group === 'needs'
-                ? `NEEDS YOU${item.entry.waiting > 1 ? ` · ${item.entry.waiting} QUESTIONS` : ''}`
-                : item.group === 'turn' ? 'YOUR TURN' : 'WORKING';
+                ? `Needs you${item.entry.waiting > 1 ? ` · ${item.entry.waiting} questions` : ''}`
+                : item.group === 'turn' ? 'Your turn' : 'Working';
               const line = item.group === 'needs' ? item.entry.ask : item.group === 'working' ? (s.tool ?? s.said) : s.said;
               return (
-                <Row key={`live-${s.sessionId}`} focused={focused} accent={item.group === 'needs'} onClick={go}>
-                  <Kicker color={tone}>
+                <Row key={`live-${s.sessionId}`} focused={focused} accent={item.group === 'needs'} index={i} onClick={go}>
+                  <Kicker color={tone} pulse={item.group !== 'turn'}>
                     {label} <span style={{ color: C.faint, fontWeight: 600 }}>· {folderName(s.cwd)} · {timeAgo(s.updatedAt)}</span>
                   </Kicker>
                   <Title>{s.name || folderName(s.cwd)}</Title>
@@ -313,9 +323,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               <div key="calm" style={{ gridColumn: '1 / -1', fontSize: 17, color: C.dim, lineHeight: 1.5, padding: '8px 4px' }}>
                 {remote
                   ? live?.connected
-                    ? <>Nothing running. <Glyph b="Y" /> starts a new session.</>
+                    ? <>A clear runway. Press <Glyph b="Y" /> to start something new.</>
                     : <>Connecting to {remote.label}…</>
-                  : <>Nothing running. <Glyph b="Y" /> starts a new session. Sessions on your other computers show here once Remote Control is on in Claude Code there.</>}
+                  : <>A clear runway. Press <Glyph b="Y" /> to start something new. Sessions on your other computers land here once Remote Control is on in Claude Code there.</>}
                 {queue.quiet > 0 && <div style={{ fontSize: 15, color: C.faint, marginTop: 6 }}>{queue.quiet} older idle session{queue.quiet === 1 ? '' : 's'} on {remote?.label}</div>}
               </div>
             );
@@ -434,8 +444,8 @@ function Column({ title, children }: { title: string; children: React.ReactNode 
   );
 }
 
-function Row({ focused, accent, onClick, children }: {
-  focused: boolean; accent?: boolean; onClick: () => void; children: React.ReactNode;
+function Row({ focused, accent, quiet, index = 0, onClick, children }: {
+  focused: boolean; accent?: boolean; quiet?: boolean; index?: number; onClick: () => void; children: React.ReactNode;
 }) {
   const el = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focused) el.current?.scrollIntoView({ block: 'nearest' }); }, [focused]);
@@ -444,12 +454,17 @@ function Row({ focused, accent, onClick, children }: {
       ref={el}
       onClick={onClick}
       style={{
-        textAlign: 'left', width: '100%', cursor: 'pointer', borderRadius: 12, padding: '14px 18px',
-        background: focused ? C.clayBg : accent ? '#181512' : C.panel,
-        border: `1px solid ${focused ? C.clay : C.line}`,
-        // The console's focus ring: unmistakable at arm's length.
-        boxShadow: focused ? `0 0 0 2px ${C.clay}, 0 0 18px rgba(217,119,87,0.25)` : 'none',
-        transition: 'box-shadow 120ms, background 120ms',
+        textAlign: 'left', width: '100%', cursor: 'pointer', borderRadius: 16, padding: '14px 18px',
+        background: focused
+          ? 'linear-gradient(160deg, rgba(217,119,87,0.16), rgba(217,119,87,0.05))'
+          : accent ? 'linear-gradient(160deg, #221c15, #191612)' : 'linear-gradient(160deg, #1b1a18, #151514)',
+        border: `1px solid ${focused ? C.clay : accent ? 'rgba(217,163,91,0.35)' : '#242321'}`,
+        // The console's focus ring: unmistakable at arm's length, and a little lift.
+        boxShadow: focused ? `0 0 0 2px ${C.clay}, 0 8px 26px rgba(217,119,87,0.22)` : '0 1px 0 rgba(255,255,255,0.02) inset',
+        transform: focused ? 'translateY(-2px)' : 'none',
+        opacity: quiet && !focused ? 0.72 : 1,
+        transition: 'box-shadow 160ms, background 160ms, transform 160ms, opacity 160ms',
+        animation: `card-in 0.35s ease-out ${Math.min(index, 12) * 35}ms both`,
         color: C.text, font: 'inherit', flexShrink: 0,
       }}
     >
@@ -492,8 +507,15 @@ function GitLine({ project }: { project: ProjectTile }) {
   );
 }
 
-const Kicker = ({ color, children }: { color: string; children: React.ReactNode }) => (
-  <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.12em', color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{children}</div>
+// A card's state: a dot (breathing while Claude works or waits) and a word or two.
+const Kicker = ({ color, pulse, children }: { color: string; pulse?: boolean; children: React.ReactNode }) => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    <span className={pulse ? 'ad-breathe' : undefined} style={{
+      width: 8, height: 8, borderRadius: 4, background: color, color, flexShrink: 0,
+      animation: pulse ? 'breathe 2.2s ease-in-out infinite' : undefined,
+    }} />
+    {children}
+  </div>
 );
 const Title = ({ children }: { children: React.ReactNode }) => (
   <div style={{ fontSize: 20, fontWeight: 600, color: C.text, marginTop: 3, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{children}</div>
