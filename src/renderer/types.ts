@@ -223,6 +223,8 @@ declare global {
       claudeLearn: (sessions: { ref: string; name: string }[]) => void;
       claudePlace: (bounds: Bounds) => void;
       claudeHide: () => void;
+      claudeTypingDone: () => void;
+      onClaudeTyping: (cb: (on: boolean) => void) => () => void;
       claudeShown: (shown: boolean) => void;
       claudeScroll: (dy: number) => void;
       claudeBox: () => Promise<boolean>;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RcSession } from '../types';
 import { Glyph, withGlyphs } from './Glyph';
 import { C } from '../lib/ui';
@@ -41,6 +41,10 @@ export function ClaudePage({ session, covered, onBack }: Props) {
     return () => { ro.disconnect(); window.electronAPI.claudeHide(); settlePad(); };
   }, [session.ref, session.name, session.engine, session.env]);
   useEffect(() => { window.electronAPI.claudeShown(!covered); }, [covered]);
+  // While the page sits above Steam's keyboard, the space below is ours: a tap there means the
+  // keyboard has gone (it would have taken the tap), so the page gets its full height back.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => window.electronAPI.onClaudeTyping(setTyping), []);
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -67,7 +71,27 @@ export function ClaudePage({ session, covered, onBack }: Props) {
           : session.env
             ? <TermLoader command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
             : null}
+        {typing && <KeyboardGone onTap={() => window.electronAPI.claudeTypingDone()} />}
       </div>
     </div>
+  );
+}
+
+// The strip where Steam's keyboard sits while typing: once the keyboard is put away it shows, and a
+// tap anywhere on it gives the screen back.
+export function KeyboardGone({ onTap }: { onTap: () => void }) {
+  return (
+    <button
+      onClick={onTap}
+      onPointerDown={onTap}
+      style={{
+        position: 'fixed', left: 0, right: 0, bottom: 0, height: '44vh', zIndex: 50, cursor: 'pointer', border: 0,
+        background: 'radial-gradient(ellipse at 50% 30%, rgba(217,119,87,0.10), #141413 70%)',
+        color: C.dim, font: 'inherit', fontSize: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10,
+      }}
+    >
+      <span style={{ fontSize: 30, color: C.clay }}>⌨</span>
+      <span>Keyboard away? Tap here, or press any button, for the full screen.</span>
+    </button>
   );
 }

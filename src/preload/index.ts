@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   claudeLearn: (sessions: { ref: string; name: string }[]) => ipcRenderer.send('claude:learn', sessions),
   claudePlace: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.send('claude:place', bounds),
   claudeHide: () => ipcRenderer.send('claude:hide'),
+  claudeTypingDone: () => ipcRenderer.send('claude:typing-done'),
+  onClaudeTyping: (cb: (on: boolean) => void) => {
+    const h = (_: unknown, on: boolean) => cb(on);
+    ipcRenderer.on('claude:typing', h);
+    return () => { ipcRenderer.removeListener('claude:typing', h); };
+  },
   claudeShown: (shown: boolean) => ipcRenderer.send('claude:shown', shown),
   claudeScroll: (dy: number) => ipcRenderer.send('claude:scroll', dy),
   claudeBox: () => ipcRenderer.invoke('claude:box'),
