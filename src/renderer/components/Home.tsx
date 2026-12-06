@@ -279,12 +279,10 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} onClick={go}>
                   <Kicker color={busy ? C.green : item.session.said ? C.clay : C.dim}>
-                    {busy ? 'WORKING' : item.session.said ? 'YOUR TURN' : 'IDLE'} <span style={{ color: C.faint, fontWeight: 600 }}>· ANOTHER COMPUTER</span>
+                    {busy ? 'WORKING' : item.session.said ? 'YOUR TURN' : 'IDLE'}
                   </Kicker>
                   <Title>{item.session.name}</Title>
-                  {item.session.said
-                    ? <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>
-                    : <Sub>A to message it</Sub>}
+                  {item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
                 </Row>
               );
             }
@@ -332,7 +330,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', paddingTop: 70, zIndex: 5 }}
         >
           <div style={{ width: 'min(720px, 90%)', maxHeight: 'calc(100% - 140px)', display: 'flex', background: '#1f1e1b', border: `1px solid ${C.line}`, borderRadius: 14, padding: '16px 16px 6px', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
-            <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
               <Column title={shownProject ? shownProject.name.toUpperCase() : machine === 'remote' && remote ? `NEW SESSION · ${remote.label.toUpperCase()}` : 'NEW SESSION'}>
           {machine === 'remote' && !wall && <Sub>Connecting to {remote?.label ?? 'your other computer'}…</Sub>}
           {wall?.error && <div style={{ fontSize: 15, color: C.amber }}>Couldn&apos;t read Claude Code&apos;s sessions on {where}: {wall.error}</div>}
@@ -354,8 +352,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             if (item.kind === 'task') {
               return (
                 <Row key={`task-${item.env}`} focused={focused} accent onClick={go}>
-                  <Title>＋ New task in {item.env}</Title>
-                  <Sub>On your computer, over Remote Control</Sub>
+                  <Title>＋ {item.env}</Title>
+                  <Sub>On your computer</Sub>
                 </Row>
               );
             }
