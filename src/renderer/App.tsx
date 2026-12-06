@@ -822,7 +822,7 @@ export default function App() {
       if (!cockpitOpen && tryChord(mod, 'B')) return;
       // On Home, B goes back to the current session (when there is one).
       if (pickerOwnsPad) { setFolderPick(null); return; }
-      if (homeOwnsPad) { if (messages.length) setShowHome(false); return; }
+      if (homeOwnsPad) { if (!homeNav.current?.back() && messages.length) setShowHome(false); return; }
       if (liveOwnsPad) { setLiveOpen(null); return; }
       if (rcOwnsPad) { closeRc(); return; }
       if (pendingTeach) { setTeachRedirectSignal((s) => s + 1); return; }
@@ -841,7 +841,7 @@ export default function App() {
       }
     },
     onYPress: (mod) => {
-      if (homeOwnsPad) { homeNav.current?.switchMachine(); return; }
+      if (homeOwnsPad) { homeNav.current?.newSession(); return; }
       // In the game: send the orders waiting, or move down the comms rail.
       if (commsOwnsPad) {
         setCommsNudge((n) => n + 1);
