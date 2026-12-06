@@ -50,7 +50,7 @@ export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
   useEffect(() => window.electronAPI.onClaudeTyping(setTyping), []);
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div className="ad-screen" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Its buttons, in the bottom bar with everyone else's. */}
       {hintsSlot && createPortal(<>
         <span style={{ color: C.text, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.name}</span>

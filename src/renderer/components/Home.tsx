@@ -390,7 +390,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           };
 
   return (
-    <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: hintsSlot ? '18px 28px 14px' : '18px 28px 0', gap: 16, position: 'relative' }}>
+    <div className="ad-screen" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: hintsSlot ? '18px 28px 14px' : '18px 28px 0', gap: 16, position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14 }}>
           <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>

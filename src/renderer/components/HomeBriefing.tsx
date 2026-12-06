@@ -34,8 +34,9 @@ export function HomeBriefing({ objectives, sel, onPick, calm }: Props) {
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, position: 'relative' }}>
       <Systems objectives={objectives} clock={now} />
-      {alert && <Alert o={alert} index={objectives.indexOf(alert)} />}
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 400px)', gap: 12 }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 400px)', gap: 12, position: 'relative' }}>
+        {/* A session asking for orders: a banner over the panel (over it, so nothing shifts). */}
+        {alert && <div style={{ position: 'absolute', left: 10, right: 420, zIndex: 3, top: 2, animation: 'ad-drop 0.3s ease-out both' }}><Alert o={alert} index={objectives.indexOf(alert)} /></div>}
         {/* The annunciator panel: a backlit lamp for every session. */}
         <Bezel title="ANNUNCIATOR" right={`${objectives.length} CIRCUITS`}>
           {objectives.length === 0 ? <div style={{ padding: 14, color: C.dim, fontSize: 15 }}>{calm}</div> : (
@@ -92,7 +93,8 @@ function Lamp({ o, focused, index, onClick }: { o: Objective; focused: boolean; 
       border: `1px solid ${lit ? `${tone}88` : '#262523'}`,
       boxShadow: `inset 0 1px 0 rgba(255,255,255,0.04), inset 0 -2px 6px rgba(0,0,0,0.6)${lit ? `, 0 0 14px ${tone}30` : ''}`,
       outline: focused ? `2px solid ${C.clay}` : 'none', outlineOffset: 3,
-      animation: o.op === 'needs' ? 'ad-flash 1s steps(2, jump-none) infinite' : o.op === 'working' ? 'ad-hum 3s ease-in-out infinite' : undefined,
+      animation: o.op === 'needs' ? 'ad-glow 1.6s ease-in-out infinite' : o.op === 'working' ? 'ad-hum 3s ease-in-out infinite' : undefined,
+      transition: 'background 0.6s ease, border-color 0.6s ease, box-shadow 0.6s ease, color 0.6s ease',
     }}>
       <span style={{ fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.2em', color: lit ? tone : '#4a4945' }}>
         {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{o.op === 'working' && o.track?.busySince ? ` · ${minutes(Date.now() - o.track.busySince).toUpperCase()}` : ''}
@@ -216,7 +218,8 @@ function Primary({ o, index }: { o: Objective; index: number }) {
           <span style={{ fontFamily: MONO, fontSize: 11, color: C.dim, letterSpacing: '0.1em' }}>TURNS · HOUR {o.track?.turns.length ?? 0}</span>
         </div>
       </div>
-      {doing && <div style={{ fontFamily: MONO, fontSize: 13.5, color: C.green, textShadow: `0 0 6px ${C.green}66`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>› {doing}<span style={{ animation: 'blink 1s step-end infinite' }}>▌</span></div>}
+      {/* Always there (empty when idle), so the display keeps its shape as work starts and stops. */}
+      <div style={{ height: 20, fontFamily: MONO, fontSize: 13.5, color: C.green, textShadow: `0 0 6px ${C.green}66`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: doing ? 1 : 0, transition: 'opacity 0.4s' }}>› {doing ?? ''}<span style={{ animation: 'blink 1s step-end infinite' }}>▌</span></div>
       <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.2em', color: tone }}>▸ LAST TRANSMISSION</div>
       <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: MONO, fontSize: 13, lineHeight: 1.55, color: '#C9D6CE', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical' }}>{text}</div>
       <div style={{ fontFamily: MONO, fontSize: 12.5, letterSpacing: '0.16em', color: C.clay }}><Glyph b="A" /> ENGAGE</div>
