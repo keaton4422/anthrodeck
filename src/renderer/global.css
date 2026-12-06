@@ -159,3 +159,5 @@ html, body, #root {
 @media (prefers-reduced-motion: reduce) {
   .ad-breathe, .ad-spark { animation: none !important; }
 }
+@keyframes ad-flow { to { stroke-dashoffset: -28; } }
+@keyframes ad-flicker { from { transform: scaleX(0.85); } to { transform: scaleX(1.08); } }
