@@ -5,6 +5,7 @@ import { buildQueue, type QueueEntry } from '../lib/queue';
 import { useLive } from '../hooks/useLive';
 import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
+import { BarHint } from './StatusBar';
 import { C, folderName, liveSource } from '../lib/ui';
 import { HomeBriefing, BRIEF_COLS, type Objective } from './HomeBriefing';
 import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
@@ -59,6 +60,7 @@ interface Props {
   onOpenRc: (s: RcSession) => void;     // its own claude.ai page
   onNewTask: (env: string) => void;     // a new session in a folder a computer offers over Remote Control
   hintsSlot?: HTMLElement | null;       // the bottom bar's place for this screen's button hints
+  onGames?: () => void;                 // X: the games
 }
 
 type Item =
@@ -86,7 +88,7 @@ let doingCache: Record<string, string> = {};
 const RC_EVERY_MS = 30_000;
 
 const Home = forwardRef<HomeNav, Props>(function Home(
-  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot }, ref,
+  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot, onGames }, ref,
 ) {
   // Both computers' projects: the shown one drives the columns, both feed the readout.
   const [walls, setWalls] = useState<Record<Machine, PitWall | null>>(
@@ -397,26 +399,6 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
           </div>
         </div>
-        <button
-          onClick={() => nav.toggleView()}
-          style={{
-            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', font: 'inherit',
-            fontSize: 15, fontWeight: 600, color: C.dim, background: 'transparent',
-            border: `1px solid ${C.line}`, borderRadius: 10, padding: '8px 12px',
-          }}
-        >
-          <Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}
-        </button>
-        <button
-          onClick={() => nav.newSession()}
-          style={{
-            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', font: 'inherit',
-            fontSize: 17, fontWeight: 600, color: C.text, background: starting ? C.clayBg : C.panel,
-            border: `1px solid ${starting ? C.clay : C.line}`, borderRadius: 10, padding: '8px 14px',
-          }}
-        >
-          <Glyph b="Y" /> ＋ New Session
-        </button>
       </div>
 
       {/* The board: every session, in the order it needs the pilot. */}
@@ -529,15 +511,15 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       {(() => {
         const legend = <>
         {starting ? <>
-          <span><Glyph b="A" /> {shownProject ? 'Open' : 'Start'}</span>
-          <span><Glyph b="B" /> {shownProject ? 'All Projects' : 'Close'}</span>
-          {remote && !shownProject && <span>◀ ▶ {machine === 'local' ? `Projects on ${remote.label}` : 'Projects on This Deck'}</span>}
+          <BarHint b="A" label={shownProject ? 'Open' : 'Start'} onPress={() => nav.activate()} />
+          <BarHint b="B" label={shownProject ? 'All Projects' : 'Close'} onPress={() => nav.back()} />
+          {remote && !shownProject && <BarHint label={`◀ ▶ ${machine === 'local' ? `Projects on ${remote.label}` : 'Projects on This Deck'}`} />}
         </> : <>
-          <span><Glyph b="A" /> Open</span>
-          <span><Glyph b="Y" /> New Session</span>
-          {current && <span><Glyph b="B" /> Back to Session</span>}
-          <span><Glyph b="X" /> Games</span>
-          <span><Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}</span>
+          <BarHint b="A" label="Open" onPress={() => nav.activate()} />
+          <BarHint b="Y" label="New Session" onPress={() => nav.newSession()} />
+          {current && <BarHint b="B" label="Back to Session" onPress={onContinue} />}
+          <BarHint b="X" label="Games" onPress={onGames} />
+          <BarHint b="L3" label={view === 'board' ? 'Briefing' : 'Board'} onPress={() => nav.toggleView()} />
         </>}
         </>;
         return hintsSlot ? createPortal(legend, hintsSlot)

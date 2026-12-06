@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { BarHint } from './StatusBar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDragScroll } from '../hooks/useDragScroll';
 import { usePadFocus, type PadFocus } from '../hooks/usePadFocus';
@@ -16,6 +18,7 @@ interface Props {
   onPaired: () => void;
   onClear: () => void;
   onClose: () => void;
+  hintsSlot?: HTMLElement | null;   // the bottom bar's place for this screen's button hints
   // Sign in to claude.ai, to open sessions from any computer on their own page (ClaudePage).
   onClaudeSignIn: () => void;
   onEngineSignIn: () => void;           // Claude Code's own sign-in, on the claude.ai page
@@ -39,6 +42,7 @@ export function SettingsPanel({
   onPaired,
   onClear,
   onClose,
+  hintsSlot,
   onClaudeSignIn,
   onEngineSignIn,
   onVoiceChanged,
@@ -78,6 +82,7 @@ export function SettingsPanel({
   const onEngine = useCallback((st: EngineStatus) => { setEngineFound(st.found); setClaude(st.claude); }, []);
   // Everything past the two things that matter (account, your computers) waits behind this.
   const [advanced, setAdvanced] = useState(false);
+  const [howTo, setHowTo] = useState(false);
   const keyFolded = !apiKey && !keyOpen;
 
   // A computer set up over SSH in an older version: Remote Control does its job now, so Settings
@@ -188,8 +193,13 @@ export function SettingsPanel({
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h2 style={{ fontSize: 26, fontWeight: 700, color: '#ECECEC' }}>Settings</h2>
-          <button onClick={onClose} style={closeBtn}>✕</button>
         </div>
+        {/* Its buttons, in the bottom bar with everyone else's. */}
+        {hintsSlot && createPortal(<>
+          <BarHint b="D-pad" label="Move" />
+          <BarHint b="A" label="Select" onPress={() => pad.activate()} />
+          <BarHint b="B" label="Close" onPress={onClose} />
+        </>, hintsSlot)}
 
         {!engineFound && <EnginePanel onStatus={onEngine} />}
 
@@ -256,6 +266,10 @@ export function SettingsPanel({
                 <button onClick={onClaudeSignIn} style={{ ...linkBtn, color: '#CC785C', borderColor: '#CC785C' }}>Sign In</button>
               )}
             </div>
+            <button onClick={() => setHowTo((h) => !h)} style={{ ...linkBtn, marginBottom: howTo ? 12 : 0 }}>
+              {howTo ? 'How to Add a Computer ▾' : 'How to Add a Computer ▸'}
+            </button>
+            {howTo && (<>
             <p style={{ ...hintStyle, marginBottom: 10 }}>
               To start new tasks in a folder from Home, run this in that folder on its computer, and keep it running:
             </p>
@@ -274,6 +288,7 @@ export function SettingsPanel({
             <p style={{ ...hintStyle, marginTop: 8 }}>
               In the Claude desktop app: + next to the prompt box → Plugins → Add marketplace <span style={{ color: '#ECECEC' }}>keaton4422/anthrodeck</span> → Add plugin.
             </p>
+            </>)}
           </>)}
         </section>
 
@@ -574,11 +589,6 @@ const hintStyle: React.CSSProperties = {
   fontSize: 15, color: '#8A8A8A', lineHeight: 1.5,
 };
 
-const closeBtn: React.CSSProperties = {
-  background: '#242424', border: '1px solid #3A3A3A',
-  borderRadius: 6, width: 32, height: 32,
-  color: '#9A9A9A', cursor: 'pointer', fontSize: 14,
-};
 
 const secondaryBtn: React.CSSProperties = {
   flex: 1, padding: '9px 14px', borderRadius: 7,

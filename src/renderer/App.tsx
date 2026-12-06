@@ -997,6 +997,7 @@ export default function App() {
       {showSettings ? (
         <SettingsPanel
           padNav={settingsNav}
+          hintsSlot={hintsSlot}
           apiKey={apiKey}
           onSave={async (key) => { await setApiKey(key); setShowSettings(false); }}
           onPaired={async () => {
@@ -1024,6 +1025,7 @@ export default function App() {
           session={rcOpen}
           covered={modalActive || cockpitOpen || radialOpen || !!folderPick}
           onBack={closeRc}
+          hintsSlot={cockpitOpen ? null : hintsSlot}
         />
       ) : liveShown ? (
         <LiveSessionView
@@ -1054,7 +1056,8 @@ export default function App() {
       ) : showHome ? (
         <Home
           ref={homeNav}
-          hintsSlot={hintsSlot}
+          hintsSlot={cockpitOpen || showSettings ? null : hintsSlot}
+          onGames={() => setCockpitOpen(true)}
           projectPath={projectPath}
           projectHost={projectHost}
           current={currentSession}
@@ -1155,9 +1158,11 @@ export default function App() {
 
       {/* Cockpit game layer — pauses when an approval modal is up */}
       {cockpitOpen && steamOnly && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 70, background: '#0A0B0D' }}>
+        // Above the bottom bar, which stays: the Games menu's buttons are in it like everyone's.
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 48, zIndex: 70, background: '#0A0B0D' }}>
           {gameMenuOpen && (
             <GameMenu
+              hintsSlot={hintsSlot}
               telemetry={[]}
               freeplay={[]}
               modIds={new Set()}
@@ -1165,7 +1170,8 @@ export default function App() {
               nav={gameMenuNav}
               onPick={() => {}}
               onPlaySteam={(appid, name) => { playSteam(appid, name); if (beside?.game?.appid !== appid) closeGame(); }}
-              running={beside?.game ? { ...beside.game, update: beside.update } : null}
+              // The game running now, however it was started (Steam's library too): back to it, or quit it.
+              running={beside?.game ? { ...beside.game, update: beside.update } : runningGame}
               onResume={() => { closeGame(); void window.electronAPI.steamShow('game'); }}
               onClose={closeGame}
               onLeave={closeGame}
