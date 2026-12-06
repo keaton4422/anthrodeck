@@ -184,6 +184,9 @@ declare global {
       steamArt: (appid: string) => Promise<string | null>;
       steamPlay: (appid: string, name: string) => Promise<{ ok: boolean; beside: boolean }>;
       steamShow: (which: 'deck' | 'game') => Promise<void>;
+      steamRunning: () => Promise<{ appid: string; name: string }[]>;   // Steam games running now
+      steamQuit: (appid: string) => Promise<boolean>;                    // quit one without Steam's menu
+      batteryGet: () => Promise<{ pct: number; charging: boolean } | null>;
       steamState: () => Promise<BesideState | null>;
       onSteamState: (cb: (st: BesideState) => void) => () => void;
       onSteamPing: (cb: (why: string) => void) => () => void;
@@ -226,6 +229,8 @@ declare global {
       claudePlace: (bounds: Bounds) => void;
       claudeHide: () => void;
       claudeTypingDone: () => void;
+      claudeInsert: (text: string) => Promise<boolean>;            // dictated words into the page's box
+      onClaudeTalk: (cb: (on: boolean) => void) => () => void;     // L2 held / let go on the page
       onClaudeTyping: (cb: (on: boolean) => void) => () => void;
       claudeShown: (shown: boolean) => void;
       claudeScroll: (dy: number) => void;

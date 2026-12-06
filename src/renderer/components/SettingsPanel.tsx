@@ -206,7 +206,7 @@ export function SettingsPanel({
               {/* Twice to sign out: once arms it, so a stray A doesn't. */}
               <button onClick={() => void signOut()} disabled={signingOut === 'busy'} onBlur={() => { if (signingOut === 'armed') setSigningOut(null); }}
                 style={{ ...linkBtn, ...(signingOut === 'armed' ? { color: '#E05252', borderColor: '#E05252' } : {}) }}>
-                {signingOut === 'busy' ? 'Signing out…' : signingOut === 'armed' ? 'Press again to sign out' : 'Sign out'}
+                {signingOut === 'busy' ? 'Signing Out…' : signingOut === 'armed' ? 'Press Again to Sign Out' : 'Sign Out'}
               </button>
             </div>
           ) : !engineFound ? (
@@ -215,10 +215,10 @@ export function SettingsPanel({
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <p style={{ ...leadStyle, flex: 1 }}>Sign in with your Claude account. Its page opens right here.</p>
-                <button onClick={onEngineSignIn} style={{ ...linkBtn, color: '#fff', background: '#CC785C', borderColor: '#CC785C' }}>Sign in</button>
+                <button onClick={onEngineSignIn} style={{ ...linkBtn, color: '#fff', background: '#CC785C', borderColor: '#CC785C' }}>Sign In</button>
               </div>
               {keyFolded && (
-                <button onClick={() => setKeyOpen(true)} style={{ ...linkBtn, marginTop: 12 }}>Or use an API key ▸</button>
+                <button onClick={() => setKeyOpen(true)} style={{ ...linkBtn, marginTop: 12 }}>Or Use an API Key ▸</button>
               )}
             </>
           )}
@@ -230,7 +230,7 @@ export function SettingsPanel({
             computer, like the Claude app on a phone. The AnthroDeck plugin on a computer brings its
             prompts here and says when its sessions finish (plugins/anthrodeck). */}
         <section>
-          <label style={labelStyle}>Your computers</label>
+          <label style={labelStyle}>Your Computers</label>
           <p style={{ ...hintStyle, marginBottom: 12 }}>
             Every Claude Code session with Remote Control on shows on Home, from any computer. Nothing to install there.
           </p>
@@ -242,7 +242,7 @@ export function SettingsPanel({
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                 <p style={{ ...leadStyle, flex: 1, color: tone(deckLine.ok) }}>{deckLine.text}</p>
                 {rcState && !rcState.enabled && (
-                  <button onClick={() => { if (!rcBusy) void rcToggle(); }} style={{ ...linkBtn, color: '#CC785C', borderColor: '#CC785C' }}>Turn on</button>
+                  <button onClick={() => { if (!rcBusy) void rcToggle(); }} style={{ ...linkBtn, color: '#CC785C', borderColor: '#CC785C' }}>Turn On</button>
                 )}
               </div>
             )}
@@ -253,7 +253,7 @@ export function SettingsPanel({
                     : 'Checking claude.ai…'}
               </p>
               {webSignedIn === false && (
-                <button onClick={onClaudeSignIn} style={{ ...linkBtn, color: '#CC785C', borderColor: '#CC785C' }}>Sign in</button>
+                <button onClick={onClaudeSignIn} style={{ ...linkBtn, color: '#CC785C', borderColor: '#CC785C' }}>Sign In</button>
               )}
             </div>
             <p style={{ ...hintStyle, marginBottom: 10 }}>
@@ -292,42 +292,42 @@ export function SettingsPanel({
                 <label style={labelStyle}>Over SSH</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <p style={{ ...hintStyle, flex: 1 }}>{remoteSaved} is still set up over SSH. Remote Control brings its sessions here without it.</p>
-                  <button onClick={() => void forgetRemote()} style={linkBtn}>Forget it</button>
+                  <button onClick={() => void forgetRemote()} style={linkBtn}>Forget It</button>
                 </div>
               </section>
             )}
 
             {keyFolded && (
               <section>
-                <label style={labelStyle}>API key</label>
-                <button onClick={() => setKeyOpen(true)} style={linkBtn}>Use an API key instead of your account ▸</button>
+                <label style={labelStyle}>API Key</label>
+                <button onClick={() => setKeyOpen(true)} style={linkBtn}>Use an API Key Instead of Your Account ▸</button>
               </section>
             )}
 
             {/* ── Voice & play ── */}
             <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <label style={labelStyle}>Voice &amp; play</label>
+              <label style={labelStyle}>Voice &amp; Play</label>
               <LocalVoiceRow onChanged={onVoiceChanged} />
               <ToggleRow
-                label="Built-in games"
+                label="Built-in Games"
                 hint="Trench Run, Engine Runner and the rest. Off, Games opens your Steam library instead (on a Deck with Steam games)."
                 value={builtInGames}
                 onChange={() => onBuiltInGamesChange(!builtInGames)}
               />
               <ToggleRow
-                label="Play while Claude works"
+                label="Play While Claude Works"
                 hint="Put the controls down while Claude works and a game comes up. Cards from any session pause it."
                 value={intermission}
                 onChange={() => onIntermissionChange(!intermission)}
               />
               <ToggleRow
-                label="Teach mode"
+                label="Teach Mode"
                 hint="Explain each tool call before it runs; A continues, B redirects by voice."
                 value={teachMode}
                 onChange={() => onTeachModeChange(!teachMode)}
               />
               <ToggleRow label="Haptics" hint="Controller rumble on tool success, errors and finished messages." value={haptics} onChange={() => onHapticsChange(!haptics)} />
-              <ToggleRow label="Sound cues" hint="A chime when Claude finishes, a low tone on errors." value={sound} onChange={() => onSoundChange(!sound)} />
+              <ToggleRow label="Sound Cues" hint="A chime when Claude finishes, a low tone on errors." value={sound} onChange={() => onSoundChange(!sound)} />
             </section>
 
             <section>
@@ -346,7 +346,7 @@ export function SettingsPanel({
                 padding: '12px', borderRadius: 8, border: '1px solid rgba(224,82,82,0.35)',
                 background: 'rgba(224,82,82,0.08)', color: '#E05252', fontSize: 15, cursor: 'pointer',
               }}>
-                {clearArmed ? 'Press again to clear the history' : 'Clear conversation history'}
+                {clearArmed ? 'Press Again to Clear the History' : 'Clear Conversation History'}
               </button>
             )}
           </>
@@ -427,7 +427,7 @@ function UpdateSection({ status, onCheck, onDownload, onInstall }: UpdateProps) 
 
       {/* Status text */}
       {status.state === 'up-to-date' && (
-        <p style={{ fontSize: 13, color: '#52A77C' }}>✓ You're on the latest version</p>
+        <p style={{ fontSize: 13, color: '#52A77C' }}>✓ You're on the Latest Version</p>
       )}
       {status.state === 'ready' && (
         <p style={{ fontSize: 13, color: '#52A77C' }}>
@@ -443,7 +443,7 @@ function UpdateSection({ status, onCheck, onDownload, onInstall }: UpdateProps) 
       {/* Action buttons */}
       <div style={{ display: 'flex', gap: 10 }}>
         {(status.state === 'idle' || status.state === 'error' || status.state === 'up-to-date') && (
-          <button onClick={onCheck} style={secondaryBtn}>↻ Check for updates</button>
+          <button onClick={onCheck} style={secondaryBtn}>↻ Check for Updates</button>
         )}
         {status.state === 'checking' && (
           <button disabled style={{ ...secondaryBtn, opacity: 0.5, cursor: 'wait' }}>⟳ Checking…</button>
@@ -504,7 +504,7 @@ function LocalVoiceRow({ onChanged }: { onChanged: () => void }) {
       </div>
       {status?.available && !status.ready && (
         <button onClick={download} disabled={downloading} style={secondaryBtn}>
-          {downloading ? 'Downloading… (~60 MB)' : 'Download the speech model'}
+          {downloading ? 'Downloading… (~60 MB)' : 'Download the Speech Model'}
         </button>
       )}
       {msg && <div style={{ fontSize: 12, color: '#8A8A8A' }}>{msg}</div>}

@@ -60,6 +60,18 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   // Where the bottom bar takes a screen's button hints (Home portals its legend there).
   const [hintsSlot, setHintsSlot] = useState<HTMLDivElement | null>(null);
+  // The Deck's battery, and a Steam game running now (the bottom bar can quit it): read every few seconds.
+  const [battery, setBattery] = useState<{ pct: number; charging: boolean } | null>(null);
+  const [runningGame, setRunningGame] = useState<{ appid: string; name: string } | null>(null);
+  useEffect(() => {
+    const read = () => {
+      void window.electronAPI.batteryGet().then(setBattery).catch(() => {});
+      void window.electronAPI.steamRunning().then((g) => setRunningGame(g[0] ?? null)).catch(() => {});
+    };
+    read();
+    const id = window.setInterval(read, 10_000);
+    return () => window.clearInterval(id);
+  }, []);
   const drawerOpen = false;   // the old project drawer is gone; kept as a name for the pad checks
   const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
   // Cards wait their turn: a live session on the remote computer can ask while this one does.
@@ -260,11 +272,14 @@ export default function App() {
   const [commsNudge, setCommsNudge] = useState(0);
   const [commsTalking, setCommsTalking] = useState(false);
   const inGame = useRef({ open: false, sel: null as string | null });
+  const pageOpen = useRef(false);
   inGame.current = { open: cockpitOpen, sel: commsSel };
   const handleVoiceResult = useCallback((text: string) => {
     const words = text.trim();
     if (!words) return;
     const { open, sel } = inGame.current;
+    // A session's claude.ai page is up: the words go into its own box.
+    if (pageOpen.current) { void window.electronAPI.claudeInsert(words); return; }
     if (open) {
       if (sel) setCommsDraft((d) => ({ jobId: sel, text: d?.jobId === sel ? `${d.text} ${words}` : words }));
       return;
@@ -685,6 +700,12 @@ export default function App() {
   // Home takes the D-pad and A/B while it's up and nothing else is asking.
   // The folder picker sits over everything else, so it comes first.
   const pickerOwnsPad = !!folderPick && !modalActive;
+  // L2 on a session's page reaches the page, not the cockpit: it tells main, which tells us.
+  pageOpen.current = !!rcOpen;
+  useEffect(() => window.electronAPI.onClaudeTalk((on) => {
+    if (!voiceReady) { if (on) showToast('Voice isn\'t set up on this device yet (Settings → Voice).'); return; }
+    if (on) { startDictation(); fireFeedback('voice-start'); } else { stopDictation(); fireFeedback('voice-stop'); }
+  }), [voiceReady, startDictation, stopDictation, fireFeedback, showToast]);
   const homeOwnsPad = showHome && !liveOpen && !rcOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
   // The live session screen: B back to Home, A to the message box, D-pad and right stick scroll.
   const liveOwnsPad = !!liveOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
@@ -1086,6 +1107,14 @@ export default function App() {
         liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
         onCycleMode={cycleMode}
         hintsRef={setHintsSlot}
+        battery={battery}
+        game={runningGame}
+        onQuitGame={(appid) => {
+          void window.electronAPI.steamQuit(appid).then((ok) => {
+            showToast(ok ? 'Game quit.' : 'Couldn\'t quit the game.');
+            void window.electronAPI.steamRunning().then((g) => setRunningGame(g[0] ?? null));
+          });
+        }}
         onSettings={() => setShowSettings((s) => !s)}
         onCockpit={() => setCockpitOpen((s) => !s)}
         onHome={() => { setShowSettings(false); setShowHome(true); }}

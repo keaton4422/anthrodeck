@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   steamArt: (appid: string) => ipcRenderer.invoke('steam:art', appid),
   steamPlay: (appid: string, name: string) => ipcRenderer.invoke('steam:play', appid, name),
   steamShow: (which: 'deck' | 'game') => ipcRenderer.invoke('steam:show', which),
+  steamRunning: () => ipcRenderer.invoke('steam:running'),
+  steamQuit: (appid: string) => ipcRenderer.invoke('steam:quit', appid),
+  batteryGet: () => ipcRenderer.invoke('battery:get'),
   steamState: () => ipcRenderer.invoke('steam:state'),
   onSteamPing: (cb: (why: string) => void) => {
     const h = (_: unknown, why: string) => cb(why);
@@ -52,6 +55,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   claudePlace: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.send('claude:place', bounds),
   claudeHide: () => ipcRenderer.send('claude:hide'),
   claudeTypingDone: () => ipcRenderer.send('claude:typing-done'),
+  claudeInsert: (text: string) => ipcRenderer.invoke('claude:insert', text),
+  onClaudeTalk: (cb: (on: boolean) => void) => {
+    const h = (_: unknown, on: boolean) => cb(on);
+    ipcRenderer.on('claude:talk', h);
+    return () => { ipcRenderer.removeListener('claude:talk', h); };
+  },
   onClaudeTyping: (cb: (on: boolean) => void) => {
     const h = (_: unknown, on: boolean) => cb(on);
     ipcRenderer.on('claude:typing', h);

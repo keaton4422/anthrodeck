@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { DriveMode } from '../types';
 import { DRIVE_MODE_LABELS, DRIVE_MODE_SHORT, SESSION_MODE_SHORT } from '../../main/engine/config';
 import { Logo } from './Logo';
@@ -18,6 +18,10 @@ interface Props {
   liveMode?: string | null;
   // Where the screen showing puts its button hints (Home's legend), in the middle of the bar.
   hintsRef?: (el: HTMLDivElement | null) => void;
+  battery?: { pct: number; charging: boolean } | null;
+  // A Steam game running now, which the bar can quit (two presses) when Steam's menu won't open.
+  game?: { appid: string; name: string } | null;
+  onQuitGame?: (appid: string) => void;
   onSettings: () => void;
   onCockpit: () => void;
   onHome: () => void;
@@ -57,8 +61,15 @@ function LiveModePill({ mode }: { mode: string | null }) {
 // One row, so the screens above get the height.
 export function StatusBar({
   isListening, isTranscribing, isStreaming, engineReady, projectPath, projectHostLabel,
-  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome,
+  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome, battery, game, onQuitGame,
 }: Props) {
+  const [armed, setArmed] = useState(false);
+  const quit = () => {
+    if (!game || !onQuitGame) return;
+    if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 4000); return; }
+    setArmed(false);
+    onQuitGame(game.appid);
+  };
   const folderName = projectPath ? projectPath.split(/[\\/]/).pop() : null;
   const chip: React.CSSProperties = {
     background: 'none', border: '1px solid #333', borderRadius: 8, padding: '5px 11px', color: '#9A9A9A',
@@ -90,7 +101,7 @@ export function StatusBar({
           LISTENING
         </span>
       )}
-      {isTranscribing && !isListening && <span style={{ fontSize: 12, color: '#6A8CC7', fontWeight: 600 }}>…transcribing</span>}
+      {isTranscribing && !isListening && <span style={{ fontSize: 12, color: '#6A8CC7', fontWeight: 600 }}>…Transcribing</span>}
       {isStreaming && !isListening && !isTranscribing && (
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: '#9A9A9A' }}>
           <span className="streaming-dot-1" style={{ width: 5, height: 5, borderRadius: '50%', background: '#CC785C' }} />
@@ -99,11 +110,32 @@ export function StatusBar({
           Working
         </span>
       )}
-      {!engineReady && !isListening && !isStreaming && <span style={{ fontSize: 12, color: '#E05252' }}>⚠ Claude Code not installed</span>}
+      {!engineReady && !isListening && !isStreaming && <span style={{ fontSize: 12, color: '#E05252' }}>⚠ Claude Code Not Installed</span>}
       {/* '' : a Remote Control session on another computer, whose mode the Deck can't know. */}
       {liveMode === '' ? null : liveMode !== undefined ? <LiveModePill mode={liveMode} /> : <ModePill mode={mode} onClick={onCycleMode} />}
+      {game && onQuitGame && (
+        <button onClick={quit} title={`Quit ${game.name}`} style={{ ...chip, fontSize: 12.5, padding: '4px 9px', color: armed ? '#141413' : '#7A7A7A', background: armed ? '#E05252' : 'none', borderColor: armed ? '#E05252' : '#2A2A2A', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {armed ? `Press Again to Quit ${game.name}` : '■ Quit Game'}
+        </button>
+      )}
       <button onClick={onCockpit} title="Games" style={chip}>Games</button>
       <button onClick={onSettings} title="Settings (Menu)" style={{ ...chip, fontSize: 16, padding: '4px 10px' }}>⚙</button>
+      {battery && <BatteryMeter {...battery} />}
     </div>
+  );
+}
+
+// The Deck's battery, the way the Deck draws it: a cell that empties, red when low, a bolt charging.
+function BatteryMeter({ pct, charging }: { pct: number; charging: boolean }) {
+  const tone = charging ? '#52A77C' : pct <= 15 ? '#E05252' : pct <= 30 ? '#D9A35B' : '#ECECEC';
+  return (
+    <span title={`Battery ${pct}%${charging ? ', charging' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, color: tone, whiteSpace: 'nowrap' }}>
+      <span style={{ position: 'relative', width: 26, height: 13, border: `1.5px solid ${tone}`, borderRadius: 3, padding: 1.5, boxSizing: 'border-box' }}>
+        <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: tone, borderRadius: 1 }} />
+        <span style={{ position: 'absolute', right: -4, top: 3, width: 2.5, height: 5, background: tone, borderRadius: 1 }} />
+      </span>
+      {charging && <span style={{ fontSize: 12 }}>⚡</span>}
+      {pct}%
+    </span>
   );
 }

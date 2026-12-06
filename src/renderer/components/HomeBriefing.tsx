@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { C } from '../lib/ui';
 import { Glyph } from './Glyph';
-import { load, spark, minutes, lastBusyAt, type Track } from '../lib/activity';
-import { timeAgo } from '../lib/timeAgo';
+import { load, minutes, type Track } from '../lib/activity';
 
-// Home's other look: an operations briefing, the live cockpit of what's being built. The sessions
-// are the objectives down the left, each with how long it has been at it and its last hour of work;
-// the fleet's load and a radar of them all on the right; the focused one gets a dossier with its
-// numbers and last transmission. Same items, order and pad as the board (Home.tsx).
+// Home's other look: the cockpit of what's being built. Across the top the systems strip (load,
+// crew active, master caution); below, the annunciator panel with a backlit lamp for each session;
+// on the right the primary display for the focused one (a running clock, its load on a dial, what
+// it's doing, what it last said) and the engines, a dial for each session running. Along the
+// bottom the log. Same items and order as the board (Home.tsx); the pad moves across the lamps.
 // The numbers come from lib/activity.ts: Remote Control's busy/idle readings, kept for the hour.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
 export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
+// The instrument panel's columns (Home's pad moves across them).
+export const BRIEF_COLS = 3;
 const TONE: Record<Op, string> = { needs: C.amber, working: C.green, turn: C.clay, idle: '#6B6B6B', here: '#7FB3E0' };
 const WORD: Record<Op, string> = { needs: 'AWAITING ORDERS', working: 'IN PROGRESS', turn: 'REPORTING IN', idle: 'STANDING BY', here: 'ON THIS DECK' };
 const MARK: Record<Op, string> = { needs: '▲', working: '◆', turn: '●', idle: '○', here: '■' };
@@ -33,32 +35,28 @@ export function HomeBriefing({ objectives, sel, onPick, calm }: Props) {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, position: 'relative' }}>
       <Systems objectives={objectives} clock={now} />
       {alert && <Alert o={alert} index={objectives.indexOf(alert)} />}
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 290px) minmax(0, 1fr) minmax(0, 300px)', gap: 12 }}>
-        {/* Crew */}
-        <Panel title="CREW" right={`${objectives.length} STATIONS`}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 400px)', gap: 12 }}>
+        {/* The annunciator panel: a backlit lamp for every session. */}
+        <Bezel title="ANNUNCIATOR" right={`${objectives.length} CIRCUITS`}>
           {objectives.length === 0 ? <div style={{ padding: 14, color: C.dim, fontSize: 15 }}>{calm}</div> : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto', padding: '4px 4px 8px' }}>
-              {objectives.map((o, i) => <Row key={o.key} o={o} focused={sel === i} index={i} onClick={() => onPick(i)} />)}
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${BRIEF_COLS}, minmax(0, 1fr))`, gap: 6, overflowY: 'auto', padding: 10, alignContent: 'start' }}>
+              {objectives.map((o, i) => <Lamp key={o.key} o={o} focused={sel === i} index={i} onClick={() => onPick(i)} />)}
             </div>
           )}
-        </Panel>
+        </Bezel>
 
-        {/* The ship */}
-        <Panel title="SHIP" right={objectives.some((o) => o.op === 'needs') ? '⚠ ATTENTION' : 'ALL SYSTEMS NOMINAL'}>
-          <Ship objectives={objectives} sel={sel} onPick={onPick} />
-        </Panel>
-
-        {/* The focused station */}
-        <Panel title="STATION" right={focus ? MARK[focus.op] + ' ' + WORD[focus.op] : ''}>
-          {focus ? <Dossier o={focus} index={objectives.indexOf(focus)} /> : <div style={{ color: C.dim, fontSize: 15, padding: 12 }}>No stations manned.</div>}
-        </Panel>
+        {/* The primary display, and the engines under it. */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+          {focus ? <Primary o={focus} index={objectives.indexOf(focus)} /> : <Bezel title="PRIMARY" grow><div style={{ color: C.dim, padding: 12 }}>Nothing to show yet.</div></Bezel>}
+          <Engines objectives={objectives} />
+        </div>
       </div>
       <ShipLog objectives={objectives} />
     </div>
   );
 }
 
-function Panel({ title, right, grow, children }: { title: string; right?: string; grow?: boolean; children: React.ReactNode }) {
+function Bezel({ title, right, grow, children }: { title: string; right?: string; grow?: boolean; children: React.ReactNode }) {
   return (
     <div style={{
       position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: grow ? 1 : undefined,
@@ -79,73 +77,32 @@ function Panel({ title, right, grow, children }: { title: string; right?: string
   );
 }
 
-function Row({ o, focused, index, onClick }: { o: Objective; focused: boolean; index: number; onClick: () => void }) {
+// One session as an annunciator lamp: dark while idle; backlit green while working, amber and
+// flashing when it needs orders, warm when it's finished and waiting. The name is engraved in full.
+function Lamp({ o, focused, index, onClick }: { o: Objective; focused: boolean; index: number; onClick: () => void }) {
   const el = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focused) el.current?.scrollIntoView({ block: 'nearest' }); }, [focused]);
+  const lit = o.op !== 'idle';
   const tone = TONE[o.op];
   return (
     <button ref={el} onClick={onClick} style={{
-      display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', alignItems: 'center', gap: 10, textAlign: 'left', cursor: 'pointer',
-      padding: '7px 10px', font: 'inherit', color: C.text, borderRadius: 3, flexShrink: 0,
-      background: focused ? 'linear-gradient(90deg, rgba(217,119,87,0.22), rgba(217,119,87,0.03))' : 'rgba(255,255,255,0.015)',
-      border: `1px solid ${focused ? C.clay : 'transparent'}`, borderLeft: `3px solid ${tone}`,
-      boxShadow: focused ? '0 0 18px rgba(217,119,87,0.18)' : 'none',
-      animation: `card-in 0.3s ease-out ${Math.min(index, 14) * 30}ms both`,
+      position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 3, minHeight: 66, padding: '8px 10px',
+      textAlign: 'center', cursor: 'pointer', font: 'inherit', borderRadius: 3,
+      background: lit ? `radial-gradient(ellipse at 50% 45%, ${tone}40, ${tone}12 70%), #121211` : 'linear-gradient(180deg, #151514, #101010)',
+      border: `1px solid ${lit ? `${tone}88` : '#262523'}`,
+      boxShadow: `inset 0 1px 0 rgba(255,255,255,0.04), inset 0 -2px 6px rgba(0,0,0,0.6)${lit ? `, 0 0 14px ${tone}30` : ''}`,
+      outline: focused ? `2px solid ${C.clay}` : 'none', outlineOffset: 3,
+      animation: o.op === 'needs' ? 'ad-flash 1s steps(2, jump-none) infinite' : o.op === 'working' ? 'ad-hum 3s ease-in-out infinite' : undefined,
     }}>
-      <span style={{ color: tone, fontSize: 16, textAlign: 'center', animation: o.op === 'working' || o.op === 'needs' ? 'breathe 2.2s ease-in-out infinite' : undefined }}>{MARK[o.op]}</span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: o.op === 'idle' && !focused ? 0.7 : 1 }}>{o.name}</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, minWidth: 0 }}>
-          <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.1em', color: tone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-            {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{status(o) ? ` · ${status(o)}` : ''}
-          </span>
-          <span style={{ marginLeft: 'auto', flexShrink: 0 }}><RowGauge o={o} /></span>
-        </span>
+      <span style={{ fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.2em', color: lit ? tone : '#4a4945' }}>
+        {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{o.op === 'working' && o.track?.busySince ? ` · ${minutes(Date.now() - o.track.busySince).toUpperCase()}` : ''}
       </span>
+      <span style={{
+        fontSize: 14, fontWeight: 700, lineHeight: 1.2, letterSpacing: '0.01em',
+        color: lit ? '#FFF6EC' : '#8C8A85', textShadow: lit ? `0 0 8px ${tone}` : '0 1px 0 rgba(0,0,0,0.8)',
+        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+      }}>{o.name}</span>
     </button>
-  );
-}
-
-// What a row says about time: how long it has been working, or when it last did.
-function status(o: Objective): string {
-  const t = o.track;
-  if (!t) return '';
-  if (o.op === 'working' && t.busySince) return `FOR ${minutes(Date.now() - t.busySince).toUpperCase()}`;
-  const at = lastBusyAt(t);
-  return at && o.op !== 'working' ? `ACTIVE ${timeAgo(at).toUpperCase()}` : '';
-}
-
-// The row's right side: its last hour of work as bars (taller: busier), lit while it's working.
-function RowGauge({ o }: { o: Objective }) {
-  if (!o.track || o.track.samples.length < 2) return o.op === 'working' ? <Progress /> : <span />;
-  return <Spark values={spark(o.track, Date.now(), 12)} tone={TONE[o.op]} live={o.op === 'working'} height={12} bar={3} />;
-}
-
-function Spark({ values, tone, live, height, bar }: { values: (number | null)[]; tone: string; live: boolean; height: number; bar: number }) {
-  return (
-    <span style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height }}>
-      {values.map((v, i) => (
-        <span key={i} style={{
-          width: bar, height: v === null ? 2 : Math.max(2, Math.round(v * height)), borderRadius: 1,
-          background: v === null ? 'rgba(255,255,255,0.08)' : tone,
-          opacity: v === null ? 1 : live && i === values.length - 1 ? 1 : 0.35 + v * 0.5,
-          animation: live && i === values.length - 1 ? 'breathe 1.6s ease-in-out infinite' : undefined,
-        }} />
-      ))}
-    </span>
-  );
-}
-
-// An indeterminate segmented bar: work under way, before there's an hour of readings to show.
-function Progress() {
-  const [t, setT] = useState(0);
-  useEffect(() => { const id = window.setInterval(() => setT((n) => n + 1), 160); return () => window.clearInterval(id); }, []);
-  return (
-    <span style={{ display: 'flex', gap: 2 }}>
-      {Array.from({ length: 8 }, (_, i) => (
-        <span key={i} style={{ width: 6, height: 12, background: C.green, opacity: (t - i + 16) % 8 < 3 ? 0.9 : 0.15 }} />
-      ))}
-    </span>
   );
 }
 
@@ -161,7 +118,7 @@ function Systems({ objectives, clock }: { objectives: Objective[]; clock: string
   const cells: { k: string; v: string; tone: string; meter?: number; blink?: boolean }[] = [
     { k: 'REACTOR', v: `${Math.round(reactor * 100)}%`, tone: C.green, meter: reactor },
     { k: 'CREW ACTIVE', v: `${working}/${objectives.length}`, tone: working ? C.green : C.dim, meter: objectives.length ? working / objectives.length : 0 },
-    { k: 'ALERTS', v: String(needs), tone: needs ? C.amber : C.dim, blink: needs > 0 },
+    { k: needs ? 'MASTER CAUTION' : 'ALERTS', v: needs ? `${needs} NEED ORDERS` : 'CLEAR', tone: needs ? C.amber : C.green, blink: needs > 0 },
     { k: 'TURNS · HOUR', v: String(turns), tone: C.clay },
     { k: 'ON WATCH', v: minutes(Date.now() - since), tone: C.dim },
     { k: 'SHIP TIME', v: clock, tone: C.dim },
@@ -201,96 +158,6 @@ function Alert({ o, index }: { o: Objective; index: number }) {
   );
 }
 
-// The ship in cross-section: Claude's core in the middle, a station on the hull for each session,
-// power flowing down the conduits to the ones at work, the engines burning with the fleet's load.
-const W = 640, H = 330, CORE = { x: 330, y: 165 };
-function slots(n: number): { x: number; y: number }[] {
-  const per = Math.max(1, Math.ceil(n / 2));
-  const span = Math.min(440, per * 74);
-  const x0 = CORE.x - span / 2 + 37;
-  return Array.from({ length: n }, (_, i) => {
-    const col = Math.floor(i / 2), top = i % 2 === 0;
-    return { x: x0 + col * (span / per), y: top ? 72 : H - 72 };
-  });
-}
-function hex(cx: number, cy: number, r: number): string {
-  return Array.from({ length: 6 }, (_, i) => {
-    const a = (Math.PI / 3) * i + Math.PI / 6;
-    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
-  }).join(' ');
-}
-function Ship({ objectives, sel, onPick }: { objectives: Objective[]; sel: number | null; onPick: (i: number) => void }) {
-  const shown = objectives.slice(0, 16);
-  const at = slots(shown.length);
-  const working = objectives.filter((o) => o.op === 'working').length;
-  const burn = objectives.length ? working / objectives.length : 0;
-  return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', overflow: 'visible' }}>
-        <defs>
-          <radialGradient id="ad-core"><stop offset="0" stopColor="#FFE7C2" /><stop offset="0.35" stopColor={C.clay} /><stop offset="1" stopColor="rgba(217,119,87,0)" /></radialGradient>
-          <linearGradient id="ad-flame" x1="1" x2="0"><stop offset="0" stopColor="#FFE7C2" /><stop offset="0.4" stopColor={C.clay} /><stop offset="1" stopColor="rgba(217,119,87,0)" /></linearGradient>
-          <pattern id="ad-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="rgba(255,255,255,0.035)" /></pattern>
-        </defs>
-        <rect width={W} height={H} fill="url(#ad-grid)" />
-        {/* Engines */}
-        {[120, 210].map((y) => (
-          <g key={y}>
-            <rect x={14} y={y - 13} width={44} height={26} rx={4} fill="#1d1c1a" stroke="rgba(217,119,87,0.4)" />
-            <path d={`M14 ${y - 9} L${14 - 18 - burn * 70} ${y} L14 ${y + 9} Z`} fill="url(#ad-flame)" opacity={0.25 + burn * 0.75}
-              style={{ transformOrigin: `14px ${y}px`, animation: burn ? 'ad-flicker 0.18s ease-in-out infinite alternate' : undefined }} />
-          </g>
-        ))}
-        {/* Hull */}
-        <path d={`M58 70 L470 34 Q600 60 628 ${H / 2} Q600 ${H - 60} 470 ${H - 34} L58 ${H - 70} Z`}
-          fill="rgba(30,29,27,0.85)" stroke="rgba(217,119,87,0.45)" strokeWidth={1.5} />
-        <path d={`M90 ${H / 2} H600`} stroke="rgba(217,119,87,0.12)" strokeDasharray="4 6" />
-        {/* Conduits */}
-        {shown.map((o, i) => {
-          const p = at[i], live = o.op === 'working', tone = TONE[o.op];
-          const d = `M${CORE.x} ${CORE.y} V${(CORE.y + p.y) / 2} H${p.x} V${p.y}`;
-          const l = o.track ? load(o.track) ?? 0 : 0;
-          return (
-            <g key={'c' + o.key}>
-              <path d={d} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={3} />
-              {o.op !== 'idle' && (
-                <path d={d} fill="none" stroke={tone} strokeWidth={live ? 2 + l * 3 : 1.5} strokeDasharray={live ? '6 8' : undefined}
-                  opacity={live ? 0.9 : 0.45} style={{ animation: live ? 'ad-flow 0.9s linear infinite' : undefined }} />
-              )}
-            </g>
-          );
-        })}
-        {/* Core: Claude */}
-        <circle cx={CORE.x} cy={CORE.y} r={44} fill="url(#ad-core)" opacity={0.35 + burn * 0.65} className="ad-breathe" style={{ animation: 'breathe 2.4s ease-in-out infinite', transformOrigin: `${CORE.x}px ${CORE.y}px` }} />
-        <circle cx={CORE.x} cy={CORE.y} r={26} fill="none" stroke={C.clay} strokeWidth={1.5} strokeDasharray="3 5"
-          style={{ transformOrigin: `${CORE.x}px ${CORE.y}px`, animation: `spark-spin ${working ? 3 : 12}s linear infinite` }} />
-        <text x={CORE.x} y={CORE.y + 8} textAnchor="middle" fontSize={24} fill="#FFE7C2">✻</text>
-        <text x={CORE.x} y={CORE.y + 60} textAnchor="middle" fontFamily={MONO} fontSize={10} letterSpacing="2" fill={C.dim}>CORE · CLAUDE</text>
-        {/* Stations */}
-        {shown.map((o, i) => {
-          const p = at[i], tone = TONE[o.op], focused = sel === i;
-          return (
-            <g key={o.key} onClick={() => onPick(i)} style={{ cursor: 'pointer' }}>
-              {focused && <polygon points={hex(p.x, p.y, 31)} fill="none" stroke={C.clay} strokeWidth={2.5} />}
-              <polygon points={hex(p.x, p.y, 24)} fill={o.op === 'idle' ? '#1b1a18' : `${tone}33`} stroke={tone} strokeWidth={1.5}
-                style={{ animation: o.op === 'needs' ? 'breathe 1s ease-in-out infinite' : o.op === 'working' ? 'breathe 2.2s ease-in-out infinite' : undefined, transformOrigin: `${p.x}px ${p.y}px` }} />
-              <text x={p.x} y={p.y + 5} textAnchor="middle" fontFamily={MONO} fontSize={13} fill={o.op === 'idle' ? C.faint : C.text}>
-                {o.op === 'needs' ? '!' : o.op === 'turn' ? '✓' : String(i + 1).padStart(2, '0')}
-              </text>
-              {focused && (
-                <text x={p.x} y={p.y < CORE.y ? p.y - 38 : p.y + 48} textAnchor="middle" fontFamily={MONO} fontSize={11} fill={C.clay}>
-                  {o.name.length > 26 ? o.name.slice(0, 25) + '…' : o.name}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {objectives.length > shown.length && <text x={W - 20} y={H - 12} textAnchor="end" fontFamily={MONO} fontSize={11} fill={C.dim}>+{objectives.length - shown.length} MORE</text>}
-      </svg>
-    </div>
-  );
-}
-
 // Along the bottom: the ship's log, newest first: who started work and who finished, this hour.
 function ShipLog({ objectives }: { objectives: Objective[] }) {
   const events: { at: number; text: string; tone: string }[] = [];
@@ -318,31 +185,81 @@ function ShipLog({ objectives }: { objectives: Objective[] }) {
   );
 }
 
-function Dossier({ o, index }: { o: Objective; index: number }) {
-  // The last transmission, typed out afresh for each objective.
+// The primary display: the focused session on a screen of its own: what it is, how long it's been
+// at it (a clock that runs), its load over the hour on a dial, what it's doing, what it last said.
+function Primary({ o, index }: { o: Objective; index: number }) {
+  const tone = TONE[o.op];
+  const [, tick] = useState(0);
+  useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(id); }, []);
+  const since = o.op === 'working' ? o.track?.busySince ?? null : null;
+  const el = since ? Math.floor((Date.now() - since) / 1000) : null;
+  const clock = el === null ? '--:--' : `${String(Math.floor(el / 60)).padStart(2, '0')}:${String(el % 60).padStart(2, '0')}`;
+  const l = o.track ? load(o.track) ?? 0 : 0;
   const text = o.line ?? (o.op === 'working' ? 'Claude is on it. No report yet.' : o.op === 'idle' ? 'Standing by for orders.' : 'No transmission.');
-  const [n, setN] = useState(0);
-  useEffect(() => { setN(0); }, [o.key, text]);
-  useEffect(() => {
-    if (n >= text.length) return;
-    const t = window.setTimeout(() => setN((k) => Math.min(text.length, k + 3)), 12);
-    return () => window.clearTimeout(t);
-  }, [n, text]);
+  const doing = o.op === 'working' ? o.meta?.replace(/^now: /, '') ?? 'Working' : null;
   return (
-    <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
-      <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.2em', color: TONE[o.op] }}>STATION {String(index + 1).padStart(2, '0')}</div>
-      <div style={{ fontSize: 20, fontWeight: 700, color: C.text, lineHeight: 1.25 }}>{o.name}</div>
-      {o.meta && <div style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.14em', color: C.dim }}>{o.meta.toUpperCase()}</div>}
-      {o.track && o.track.samples.length > 0 && <Stats o={o} track={o.track} />}
-      <div style={{ fontFamily: MONO, fontSize: 11.5, letterSpacing: '0.2em', color: TONE[o.op] }}>▸ LAST TRANSMISSION</div>
-      <div style={{
-        flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: MONO, fontSize: 14, lineHeight: 1.6, color: '#CFCFCF',
-        borderLeft: `2px solid ${TONE[o.op]}`, paddingLeft: 12, display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical',
-      }}>
-        {text.slice(0, n)}{n < text.length && <span style={{ color: C.clay }}>▌</span>}
+    <div style={{
+      flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', borderRadius: 10, padding: '14px 16px',
+      background: 'radial-gradient(ellipse at 50% 30%, #13201a, #0b0f0d 75%)', border: '3px solid #22211f',
+      boxShadow: 'inset 0 0 30px rgba(0,0,0,0.8), 0 0 0 1px #3a3936', display: 'flex', flexDirection: 'column', gap: 8,
+    }}>
+      <span style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 3px)' }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: MONO, fontSize: 11, letterSpacing: '0.2em', color: tone }}>
+        <span>PRIMARY · STATION {String(index + 1).padStart(2, '0')}</span><span>{MARK[o.op]} {WORD[o.op]}</span>
       </div>
-      <div style={{ fontFamily: MONO, fontSize: 13, letterSpacing: '0.16em', color: C.clay }}><Glyph b="A" /> ENGAGE</div>
+      <div style={{ fontSize: 20, fontWeight: 700, color: '#EAF5EE', lineHeight: 1.2 }}>{o.name}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <Dial value={l} tone={tone} size={104} label="LOAD · HOUR" />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.2em', color: C.dim }}>ELAPSED</span>
+          <span style={{ fontFamily: MONO, fontSize: 38, color: since ? C.green : '#3d4a43', textShadow: since ? `0 0 12px ${C.green}88` : 'none', lineHeight: 1 }}>{clock}</span>
+          <span style={{ fontFamily: MONO, fontSize: 11, color: C.dim, letterSpacing: '0.1em' }}>TURNS · HOUR {o.track?.turns.length ?? 0}</span>
+        </div>
+      </div>
+      {doing && <div style={{ fontFamily: MONO, fontSize: 13.5, color: C.green, textShadow: `0 0 6px ${C.green}66`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>› {doing}<span style={{ animation: 'blink 1s step-end infinite' }}>▌</span></div>}
+      <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.2em', color: tone }}>▸ LAST TRANSMISSION</div>
+      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: MONO, fontSize: 13, lineHeight: 1.55, color: '#C9D6CE', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical' }}>{text}</div>
+      <div style={{ fontFamily: MONO, fontSize: 12.5, letterSpacing: '0.16em', color: C.clay }}><Glyph b="A" /> ENGAGE</div>
     </div>
+  );
+}
+
+// An analog dial: a needle across a 240° arc, the arc lit up to the value.
+function Dial({ value, tone, size, label }: { value: number; tone: string; size: number; label?: string }) {
+  const r = size / 2 - 8, cx = size / 2, cy = size / 2;
+  const a0 = 150, sweep = 240, a = a0 + sweep * Math.max(0, Math.min(1, value));
+  const pt = (deg: number, rr = r) => [cx + rr * Math.cos((deg * Math.PI) / 180), cy + rr * Math.sin((deg * Math.PI) / 180)];
+  const arc = (from: number, to: number) => { const [x1, y1] = pt(from), [x2, y2] = pt(to); return `M${x1} ${y1} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`; };
+  const [nx, ny] = pt(a, r - 6);
+  return (
+    <svg width={size} height={size} style={{ flexShrink: 0 }}>
+      <circle cx={cx} cy={cy} r={r + 5} fill="#0d0d0c" stroke="#2a2927" strokeWidth={2} />
+      <path d={arc(a0, a0 + sweep)} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={5} strokeLinecap="round" />
+      {value > 0.005 && <path d={arc(a0, a)} fill="none" stroke={tone} strokeWidth={5} strokeLinecap="round" style={{ filter: `drop-shadow(0 0 4px ${tone})` }} />}
+      {[0, 0.25, 0.5, 0.75, 1].map((t) => { const [x1, y1] = pt(a0 + sweep * t, r - 9), [x2, y2] = pt(a0 + sweep * t, r - 14); return <line key={t} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#5a5955" strokeWidth={1.5} />; })}
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="#F2EEE6" strokeWidth={2} strokeLinecap="round" style={{ transition: 'all 0.8s' }} />
+      <circle cx={cx} cy={cy} r={4} fill={tone} />
+      <text x={cx} y={cy + r * 0.62} textAnchor="middle" fontFamily={MONO} fontSize={size * 0.15} fill="#EDEDED">{Math.round(value * 100)}%</text>
+      {label && <text x={cx} y={cy + r * 0.62 + size * 0.12} textAnchor="middle" fontFamily={MONO} fontSize={size * 0.075} letterSpacing="1" fill={C.dim}>{label}</text>}
+    </svg>
+  );
+}
+
+// The engines: a small dial for each session running now, how hard it's been working this hour.
+function Engines({ objectives }: { objectives: Objective[] }) {
+  const running = objectives.filter((o) => o.op === 'working').slice(0, 4);
+  return (
+    <Bezel title="ENGINES" right={`${running.length} RUNNING`}>
+      <div style={{ display: 'flex', gap: 10, padding: '8px 10px', minHeight: 96, alignItems: 'center' }}>
+        {running.length === 0 ? <span style={{ color: C.faint, fontFamily: MONO, fontSize: 12 }}>ALL ENGINES IDLE</span>
+          : running.map((o) => (
+            <div key={o.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: 84 }}>
+              <Dial value={o.track ? load(o.track) ?? 0 : 0} tone={C.green} size={64} />
+              <span style={{ fontSize: 11, color: C.text, width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
+            </div>
+          ))}
+      </div>
+    </Bezel>
   );
 }
 
@@ -350,29 +267,4 @@ function useClock(): string {
   const [t, setT] = useState(() => new Date());
   useEffect(() => { const id = window.setInterval(() => setT(new Date()), 1000); return () => window.clearInterval(id); }, []);
   return t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-}
-
-// The focused objective's numbers: how long it's been at it, its share of the hour, turns done.
-function Stats({ o, track }: { o: Objective; track: Track }) {
-  const now = Date.now();
-  const l = load(track);
-  const at = lastBusyAt(track);
-  const cells: [string, string][] = [
-    o.op === 'working' && track.busySince ? ['WORKING FOR', minutes(now - track.busySince)] : ['LAST ACTIVE', at ? timeAgo(at) : 'not this hour'],
-    ['LOAD · HOUR', l === null ? '—' : `${Math.round(l * 100)}%`],
-    ['TURNS · HOUR', String(track.turns.length)],
-  ];
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-        {cells.map(([k, v]) => (
-          <div key={k} style={{ border: '1px solid rgba(217,119,87,0.2)', borderRadius: 4, padding: '6px 8px', background: 'rgba(255,255,255,0.02)' }}>
-            <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.16em', color: C.dim }}>{k}</div>
-            <div style={{ fontFamily: MONO, fontSize: 17, color: C.text, marginTop: 2 }}>{v}</div>
-          </div>
-        ))}
-      </div>
-      <Spark values={spark(track, now, 36)} tone={TONE[o.op]} live={o.op === 'working'} height={26} bar={6} />
-    </div>
-  );
 }
