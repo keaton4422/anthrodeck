@@ -229,6 +229,8 @@ declare global {
       claudePlace: (bounds: Bounds) => void;
       claudeHide: () => void;
       claudeTypingDone: () => void;
+      claudeInsert: (text: string) => Promise<boolean>;            // dictated words into the page's box
+      onClaudeTalk: (cb: (on: boolean) => void) => () => void;     // L2 held / let go on the page
       onClaudeTyping: (cb: (on: boolean) => void) => () => void;
       claudeShown: (shown: boolean) => void;
       claudeScroll: (dy: number) => void;

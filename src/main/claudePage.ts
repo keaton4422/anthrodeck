@@ -252,7 +252,17 @@ export const PAD_JS = `(() => {
     if (!lit || !lit.isConnected) { light(null); tell('A'); return; }
     if (lit.matches(BOX)) { lit.focus(); tell('X'); return; }
     const e = lit;
+    // A prompt button that only fills the box (claude.ai's suggestions): send what it put there,
+    // as the pilot meant by pressing it.
+    const boxText = () => { const b = [...document.querySelectorAll(BOX)].filter((x) => x.offsetParent).pop(); return b ? (b.value ?? b.innerText ?? '').trim() : ''; };
+    const before = boxText();
     e.click();
+    setTimeout(() => {
+      const after = boxText();
+      if (!after || after === before) return;
+      const send = document.querySelector('[data-testid="code-prompt-send-cell"] button:not([disabled]), button[aria-label="Send message"]:not([disabled]), button[aria-label="Send"]:not([disabled])');
+      if (send) send.click();
+    }, 300);
     // A menu it opened: the ring goes into it on the next press.
     setTimeout(() => { if (!e.isConnected) light(null); }, 300);
   };
@@ -282,6 +292,10 @@ export const PAD_JS = `(() => {
         }
         held[i] = down;
       }
+      // L2 held: talk. The trigger is analog; past half way counts.
+      const talk = (pad.buttons[6]?.value ?? 0) > 0.5;
+      if (talk !== !!held.talk && had) tell(talk ? 'talk:1' : 'talk:0');
+      held.talk = talk;
       const y = pad.axes[3] ?? 0;
       if (Math.abs(y) > 0.2) wheel += y * 18;
       if (wheel && t - last > 50) { tell('scroll:' + Math.round(wheel)); wheel = 0; last = t; }
@@ -292,12 +306,13 @@ export const PAD_JS = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | 'typed' | { scroll: number };
+export type PadPress = 'A' | 'B' | 'X' | 'typed' | { scroll: number } | { talk: boolean };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
   if (what === 'A' || what === 'B' || what === 'X' || what === 'typed') return what;
+  if (what === 'talk:1' || what === 'talk:0') return { talk: what === 'talk:1' };
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
 }
@@ -350,6 +365,7 @@ export interface ClaudePageDeps {
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
   onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
+  onTalk?: (on: boolean) => void;                    // L2 held (true) or let go on the page: dictation
 }
 
 // What the page is open for: a session (found by name once signed in), signing in to claude.ai
@@ -413,11 +429,12 @@ export class ClaudePage {
     });
     watchPad(wc, (p) => {
       // The pad reaching the page again means Steam's keyboard is down (it takes the pad while up).
+      if (typeof p === 'object' && 'talk' in p) { this.deps.onTalk?.(p.talk); return; }
       if (this.typing) this.setTyping(false);
       if (p === 'typed') return;
       if (p === 'B') this.deps.onClose();
       else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
-      else this.scroll(p.scroll);
+      else if ('scroll' in p) this.scroll(p.scroll);
     });
     // A sign-in window: B or Escape closes it, back to the page (it has no other way out in Game Mode).
     wc.on('did-create-window', (popup) => {
@@ -592,6 +609,15 @@ export class ClaudePage {
   async signedIn(): Promise<boolean> {
     const cookies = await session.fromPartition(PARTITION).cookies.get({ url: 'https://claude.ai', name: 'sessionKey' });
     return cookies.length > 0;
+  }
+
+  // Words from dictation, into the page's message box (after what's there), for the pilot to send.
+  async insert(text: string): Promise<boolean> {
+    const wc = this.view?.webContents;
+    if (!wc || wc.isDestroyed() || !(await this.focusBox())) return false;
+    await wc.executeJavaScript(`(() => { const s = getSelection(); const b = document.activeElement; if (s && b) { s.selectAllChildren(b); s.collapseToEnd(); } })()`).catch(() => {});
+    wc.insertText(text);
+    return true;
   }
 
   // Steam's keyboard up (or down): the page above it, its box scrolled into sight.

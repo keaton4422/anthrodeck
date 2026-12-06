@@ -114,8 +114,8 @@ export function StatusBar({
       {/* '' : a Remote Control session on another computer, whose mode the Deck can't know. */}
       {liveMode === '' ? null : liveMode !== undefined ? <LiveModePill mode={liveMode} /> : <ModePill mode={mode} onClick={onCycleMode} />}
       {game && onQuitGame && (
-        <button onClick={quit} title="Quit the game" style={{ ...chip, color: armed ? '#141413' : '#E8A0A0', background: armed ? '#E05252' : 'none', borderColor: '#7a3a3a', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {armed ? `Press Again to Quit ${game.name}` : `■ Quit ${game.name}`}
+        <button onClick={quit} title={`Quit ${game.name}`} style={{ ...chip, fontSize: 12.5, padding: '4px 9px', color: armed ? '#141413' : '#7A7A7A', background: armed ? '#E05252' : 'none', borderColor: armed ? '#E05252' : '#2A2A2A', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {armed ? `Press Again to Quit ${game.name}` : '■ Quit Game'}
         </button>
       )}
       <button onClick={onCockpit} title="Games" style={chip}>Games</button>

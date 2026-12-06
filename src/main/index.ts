@@ -193,12 +193,18 @@ ipcMain.handle('steam:art', (_, appid: string) => steamArt(appid));
 ipcMain.handle('steam:running', async () => {
   if (process.platform !== 'linux') return [];
   const out = await new Promise<string>((resolve) => execFile('ps', ['-eo', 'pid=,args='], { timeout: 5000 }, (_e, o) => resolve(String(o ?? ''))));
-  const ids = runningAppIds(out, ancestors());
+  // AnthroDeck's own launcher too: Steam starts it like a game, under its own app id.
+  const own = new Set([process.env.SteamAppId, process.env.SteamGameId ? String(BigInt(process.env.SteamGameId) >> 32n) : undefined].filter(Boolean));
+  const ids = runningAppIds(out, ancestors()).filter((id) => !own.has(id));
   if (!ids.length) return [];
   const names = new Map(listSteamGames().map((g) => [g.appid, g.name]));
   return ids.map((appid) => ({ appid, name: names.get(appid) ?? `App ${appid}` }));
 });
-ipcMain.handle('steam:quit', (_, appid: string) => (/^\d+$/.test(String(appid)) ? quitGame(String(appid)) : false));
+ipcMain.handle('steam:quit', (_, appid: string) => {
+  const id = String(appid);
+  const own = [process.env.SteamAppId, process.env.SteamGameId ? String(BigInt(process.env.SteamGameId) >> 32n) : undefined];
+  return /^\d+$/.test(id) && !own.includes(id) ? quitGame(id) : false;
+});
 ipcMain.handle('battery:get', () => readBattery());
 ipcMain.handle('steam:state', () => beside?.state() ?? null);
 ipcMain.handle('steam:play', (_, appid: string, name: string) => {
@@ -228,6 +234,7 @@ function page(): ClaudePage | null {
       onClose: () => win.webContents.send('claude:closed'),
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
       onTypingChanged: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:typing', on); },
+      onTalk: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:talk', on); },
     });
     win.on('closed', () => { claudePage = null; });
   }
@@ -261,6 +268,8 @@ ipcMain.on('claude:prewarm', (_, refs: unknown) => {
 ipcMain.handle('claude:doing', () => claudePage?.doing() ?? {});
 // Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
 ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
+// Dictated words for the open session's page: into its message box.
+ipcMain.handle('claude:insert', (_, text: unknown) => (typeof text === 'string' && text.trim() ? claudePage?.insert(text) ?? false : false));
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
 ipcMain.on('claude:scroll', (_, dy: number) => claudePage?.scroll(Number(dy) || 0));
 ipcMain.handle('claude:box', async () => {

@@ -272,11 +272,14 @@ export default function App() {
   const [commsNudge, setCommsNudge] = useState(0);
   const [commsTalking, setCommsTalking] = useState(false);
   const inGame = useRef({ open: false, sel: null as string | null });
+  const pageOpen = useRef(false);
   inGame.current = { open: cockpitOpen, sel: commsSel };
   const handleVoiceResult = useCallback((text: string) => {
     const words = text.trim();
     if (!words) return;
     const { open, sel } = inGame.current;
+    // A session's claude.ai page is up: the words go into its own box.
+    if (pageOpen.current) { void window.electronAPI.claudeInsert(words); return; }
     if (open) {
       if (sel) setCommsDraft((d) => ({ jobId: sel, text: d?.jobId === sel ? `${d.text} ${words}` : words }));
       return;
@@ -697,6 +700,12 @@ export default function App() {
   // Home takes the D-pad and A/B while it's up and nothing else is asking.
   // The folder picker sits over everything else, so it comes first.
   const pickerOwnsPad = !!folderPick && !modalActive;
+  // L2 on a session's page reaches the page, not the cockpit: it tells main, which tells us.
+  pageOpen.current = !!rcOpen;
+  useEffect(() => window.electronAPI.onClaudeTalk((on) => {
+    if (!voiceReady) { if (on) showToast('Voice isn\'t set up on this device yet (Settings → Voice).'); return; }
+    if (on) { startDictation(); fireFeedback('voice-start'); } else { stopDictation(); fireFeedback('voice-stop'); }
+  }), [voiceReady, startDictation, stopDictation, fireFeedback, showToast]);
   const homeOwnsPad = showHome && !liveOpen && !rcOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
   // The live session screen: B back to Home, A to the message box, D-pad and right stick scroll.
   const liveOwnsPad = !!liveOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
