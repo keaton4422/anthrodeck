@@ -28,8 +28,6 @@ interface Props {
   onIntermissionChange: (v: boolean) => void;
   builtInGames: boolean;
   onBuiltInGamesChange: (v: boolean) => void;
-  tidyUp: boolean;
-  onTidyUpChange: (v: boolean) => void;
   sound: boolean;
   onSoundChange: (v: boolean) => void;
 }
@@ -52,8 +50,6 @@ export function SettingsPanel({
   onIntermissionChange,
   builtInGames,
   onBuiltInGamesChange,
-  tidyUp,
-  onTidyUpChange,
   sound,
   onSoundChange,
 }: Props) {
@@ -321,12 +317,6 @@ export function SettingsPanel({
                 hint="Put the controls down while Claude works and a game comes up. Cards from any session pause it."
                 value={intermission}
                 onChange={() => onIntermissionChange(!intermission)}
-              />
-              <ToggleRow
-                label="Playing tidies the context"
-                hint="Clearing stale-context targets in a game compacts Claude's context when its turn ends."
-                value={tidyUp}
-                onChange={() => onTidyUpChange(!tidyUp)}
               />
               <ToggleRow
                 label="Teach mode"

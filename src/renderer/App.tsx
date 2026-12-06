@@ -6,8 +6,8 @@ import { SettingsPanel } from './components/SettingsPanel';
 import ProjectDrawer from './components/ProjectDrawer';
 import AskUserModal from './components/AskUserModal';
 import ShareModal from './components/ShareModal';
-import GameCanvas, { GameMenu, formatLapTime, type LapCard } from './components/GameCanvas';
-import { finished, lastWords, nextSelection, railOrder, shouldStart, stillDismissed, tidyHit, TIDY_COMPACT, TIDY_HITS, type Job, type Tidy } from './lib/intermission';
+import GameCanvas, { GameMenu, type LapCard } from './components/GameCanvas';
+import { finished, lastWords, nextSelection, railOrder, shouldStart, stillDismissed, type Job } from './lib/intermission';
 import type { CommsDraft } from './components/CommsRail';
 import type { ShotChoice } from './components/ShootChoice';
 import { withGlyphs } from './components/Glyph';
@@ -177,8 +177,6 @@ export default function App() {
     error,
     notice,
     sessionUsage,
-    costUsd,
-    context,
     sectors,
     mode,
     setMode,
@@ -204,16 +202,8 @@ export default function App() {
     },
   });
 
-  // The career. Every outcome that earned something gets a toast; unlocks and level-ups rumble.
-  const { season, record, lap, lastLap } = useSeason((u) => {
-    if (u.levelUp) {
-      fireFeedback('level-up');
-      showToast(`LEVEL ${u.levelUp} · +${u.gained} XP`);
-    } else if (u.unlocked.length) {
-      fireFeedback('level-up');
-    }
-    for (const a of u.unlocked) showToast(`🏆 ${a.name} · ${a.blurb}`);
-  });
+  // The games' own record (laps, XP). Kept to the games: no level-up toasts over the work.
+  const { season, record, lap, lastLap } = useSeason(() => {});
 
   // Lap timing: a lap runs from the moment Claude starts streaming to the chequered flag.
   const lapStartRef = useRef<number | null>(null);
@@ -226,9 +216,10 @@ export default function App() {
     const ms = lapStartRef.current != null ? lastLap.at - lapStartRef.current : null;
     lapStartRef.current = null;
     setLapCard({ number: lastLap.number, xp: lastLap.xp, ms, checkpoints: lastLap.checkpoints });
-    showToast(`✅ Claude finished${ms != null ? ` · ${formatLapTime(ms)}` : ''} · +${lastLap.xp} XP`);
+    showToast('✅ Claude finished');
   }, [lastLap, showToast]);
-  // Without a plan from Claude, the strip shows what this lap (or the last one) actually achieved.
+
+  // In the games only: what this lap (or the last one) achieved, under Claude's plan.
   const checkpoints = isStreaming ? lap.checkpoints : (lastLap?.checkpoints ?? []);
 
   const cycleMode = useCallback(() => {
@@ -410,31 +401,6 @@ export default function App() {
     missed.current = [];
     showToast(`While you played: ${all.slice(0, 3).join(' · ')}${all.length > 3 ? ` and ${all.length - 3} more` : ''}.`);
   }, [besideShown, showToast]);
-
-  // Games act on the session here. Only non-destructive intents exist (see game/types.ts): a stray
-  // flick of the stick must never approve a write. Clearing stale context in a game is the pilot
-  // tidying up: enough of it, with the context filling up, queues a compaction that runs when
-  // Claude finishes its turn (lib/intermission.ts). Settings → Playing tidies the context.
-  const [tidyUp, setTidyUp] = useStore<boolean>('tidyUp', true);
-  const [tidy, setTidy] = useState<Tidy>({ hits: 0, queued: false });
-  const handleGameIntents = useCallback((intents: { type: string }[]) => {
-    if (!tidyUp || !intents.some((i) => i.type === 'prune-stale')) return;
-    setTidy((t) => {
-      const next = tidyHit(t, context?.percentage ?? null);
-      if (next.queued && !t.queued) {
-        showToast('Tidy-up ready: Claude\'s context gets compacted when it finishes this turn.');
-        fireFeedback('level-up');
-      }
-      return next;
-    });
-  }, [tidyUp, context, showToast, fireFeedback]);
-  // The turn is over: run the tidy-up the pilot played for.
-  useEffect(() => {
-    if (isStreaming || !tidy.queued) return;
-    setTidy({ hits: 0, queued: false });
-    sendMessage(TIDY_COMPACT);
-    showToast('Compacting: the clutter you cleared is going.');
-  }, [isStreaming, tidy.queued, sendMessage, showToast]);
 
   // Meta actions reachable from the L1 chords and the radial menu.
   const runAction = useCallback(async (action: RadialAction) => {
@@ -1019,10 +985,6 @@ export default function App() {
         engineReady={engineReady}
         projectPath={projectPath}
         projectHostLabel={projectHost ? remoteTarget?.label ?? projectHost : null}
-        usage={sessionUsage}
-        budget={SESSION_TOKEN_BUDGET}
-        contextPct={context?.percentage ?? null}
-        costUsd={costUsd}
         mode={mode}
         liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
         onCycleMode={cycleMode}
@@ -1031,7 +993,7 @@ export default function App() {
         onCockpit={() => setCockpitOpen((s) => !s)}
         onHome={() => { setShowSettings(false); setShowHome(true); }}
       />
-      <SectorStrip sectors={sectors} checkpoints={checkpoints} />
+      <SectorStrip sectors={sectors} />
 
       {/* Project drawer (slides in from left, over content) */}
       <ProjectDrawer
@@ -1063,8 +1025,6 @@ export default function App() {
           onIntermissionChange={setIntermission}
           builtInGames={builtInGames}
           onBuiltInGamesChange={setBuiltInGames}
-          tidyUp={tidyUp}
-          onTidyUpChange={setTidyUp}
           sound={sound}
           onSoundChange={setSound}
         />
@@ -1217,7 +1177,6 @@ export default function App() {
           menuOpen={gameMenuOpen}
           onMenu={setGameMenuOpen}
           menuNav={gameMenuNav}
-          onIntents={handleGameIntents}
           sectors={sectors}
           checkpoints={checkpoints}
           lapCard={lapCard}
@@ -1229,7 +1188,6 @@ export default function App() {
             onSend: (id, text) => void sendOrders(id, text),
             onDiscard: () => setCommsDraft(null),
           }}
-          tidy={tidyUp ? { hits: tidy.hits, needed: TIDY_HITS, queued: tidy.queued, contextPct: context?.percentage ?? null } : null}
           choice={doneChoice}
           onChoose={onDoneChoice}
           onPlaySteam={playSteam}

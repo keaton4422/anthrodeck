@@ -52,13 +52,12 @@ interface Props {
   sectors: Sector[];
   checkpoints: Checkpoint[];
   lapCard: LapCard | null;
-  // Intermission (lib/intermission.ts): the sessions in flight, the pilot's tidy-up, and a
+  // Intermission (lib/intermission.ts): the sessions in flight, and a
   // session's news as targets the pilot shoots to answer (components/ShootChoice.tsx). The game
   // keeps running through it.
   jobs: Job[];
   // The comms rail: every session beside the game (components/CommsRail.tsx).
   comms: React.ComponentProps<typeof CommsRail>;
-  tidy: { hits: number; needed: number; queued: boolean; contextPct: number | null } | null;
   choice: ShotChoice | null;
   onChoose: (id: string) => void;
   // Play one of the Deck's own Steam games (beside AnthroDeck in Game Mode, else a hand-off).
@@ -72,7 +71,7 @@ interface Props {
 
 export default function GameCanvas({
   onClose, selectedId, onSelect, telemetry, paused: approvalPaused, onIntents, sectors, checkpoints, lapCard,
-  menuOpen, onMenu, menuNav, jobs, comms, tidy, choice, onChoose, onPlaySteam, hidden, steamRunning, onResumeSteam,
+  menuOpen, onMenu, menuNav, jobs, comms, choice, onChoose, onPlaySteam, hidden, steamRunning, onResumeSteam,
 }: Props) {
   // The sim stops for an approval card, while the game menu is up, and while a Steam game is on
   // screen instead; never for news.
@@ -208,7 +207,6 @@ export default function GameCanvas({
           </span>
         )}
         <span style={{ flex: 1 }} />
-        {tidy && (tidy.queued || (tidy.contextPct ?? 0) >= 50) && <span style={{ pointerEvents: 'auto', fontSize: 13 }}><TidyMeter {...tidy} /></span>}
         {!railShown && comms.rail.length > 0 && (
           <button onClick={peek} title="Sessions (Y)" style={{
             pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 12px', borderRadius: 999,
@@ -319,28 +317,6 @@ export default function GameCanvas({
   );
 }
 
-// The pilot's tidy-up of the Deck's own session: each stale-context target cleared in a game counts,
-// once the context is worth tidying (lib/intermission.ts).
-function TidyMeter({ hits, needed, queued, contextPct }: { hits: number; needed: number; queued: boolean; contextPct: number | null }) {
-  const pct = contextPct === null ? null : Math.round(contextPct);
-  const text = queued ? 'Tidy-up ready: compacts when Claude finishes'
-    : pct === null ? 'Context: —'
-      : pct < 50 ? `Context ${pct}% · nothing to tidy`
-        : `Context ${pct}% · tidy-up ${hits}/${needed}`;
-  return (
-    <span title="Clear stale-context targets in the game to compact Claude's context when this turn ends" style={{
-      display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap',
-      color: queued ? '#52A77C' : pct !== null && pct >= 50 ? '#D9A35B' : '#6A6A6A',
-    }}>
-      {!queued && pct !== null && pct >= 50 && (
-        <span style={{ width: 60, height: 4, borderRadius: 2, background: '#262626', overflow: 'hidden' }}>
-          <span style={{ display: 'block', width: `${(hits / needed) * 100}%`, height: '100%', background: '#D9A35B' }} />
-        </span>
-      )}
-      {text}
-    </span>
-  );
-}
 
 // Every game as a card, in two groups. A modal over the cockpit (the game pauses underneath), so it
 // fits any number of games and mods, and it's driven by the pad: D-pad to move, A to pick,

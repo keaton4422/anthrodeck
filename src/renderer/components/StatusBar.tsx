@@ -1,13 +1,7 @@
-import React, { useState } from 'react';
-import { DriveMode, TokenUsage } from '../types';
+import React from 'react';
+import { DriveMode } from '../types';
 import { DRIVE_MODE_LABELS, DRIVE_MODE_SHORT, SESSION_MODE_SHORT } from '../../main/engine/config';
 import { Logo } from './Logo';
-import {
-  budgetLevel,
-  budgetFraction,
-  BUDGET_COLORS,
-  formatTokens,
-} from '../lib/pilot';
 
 interface Props {
   isListening: boolean;
@@ -17,11 +11,6 @@ interface Props {
   projectPath: string | null;
   // The remote computer's name when the open project is on it (Settings → Remote computer).
   projectHostLabel?: string | null;
-  usage: TokenUsage;
-  budget: number;
-  // Claude Code's real context fill (0-100), when it has reported one.
-  contextPct: number | null;
-  costUsd: number;
   mode: DriveMode;
   onCycleMode: () => void;
   // On the live session screen: that session's own permission mode, shown instead of the Deck's
@@ -31,88 +20,6 @@ interface Props {
   onSettings: () => void;
   onCockpit: () => void;
   onHome: () => void;
-}
-
-// The fuel gauge. When Claude Code has reported its context fill, that is the gauge (it is what
-// actually runs out); otherwise session tokens against the soft budget. Hover for the breakdown.
-function TokenHUD({ usage, budget, contextPct, costUsd }: { usage: TokenUsage; budget: number; contextPct: number | null; costUsd: number }) {
-  const [hover, setHover] = useState(false);
-  const total =
-    usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens;
-  const level = contextPct !== null ? budgetLevel(contextPct, 100) : budgetLevel(total, budget);
-  const color = BUDGET_COLORS[level];
-  const frac = contextPct !== null ? budgetFraction(contextPct, 100) : budgetFraction(total, budget);
-
-  return (
-    <div
-      style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-    >
-      <div style={{ width: 90, height: 6, background: '#2A2A2A', borderRadius: 3, overflow: 'hidden' }}>
-        <div
-          style={{
-            width: `${frac * 100}%`,
-            height: '100%',
-            background: color,
-            borderRadius: 3,
-            transition: 'width 0.3s ease, background 0.3s ease',
-          }}
-        />
-      </div>
-      <span style={{ fontSize: 14, color: '#9A9A9A', whiteSpace: 'nowrap' }}>
-        {contextPct !== null ? (
-          <>Context {Math.round(contextPct)}%</>
-        ) : (
-          <>{formatTokens(total)}<span style={{ color: '#555' }}> / {formatTokens(budget)}</span></>
-        )}
-        {costUsd > 0 && <span style={{ color: '#666' }}> · ${costUsd.toFixed(2)}</span>}
-      </span>
-
-      {hover && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 8px)',
-            right: 0,
-            zIndex: 60,
-            background: '#1A1A1A',
-            border: '1px solid #3A3A3A',
-            borderRadius: 8,
-            padding: '10px 12px',
-            width: 200,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 5,
-            boxShadow: '0 6px 20px rgba(0,0,0,0.5)',
-          }}
-        >
-          <HudRow label="Input" value={usage.inputTokens} color="#ECECEC" />
-          <HudRow label="Output" value={usage.outputTokens} color="#ECECEC" />
-          <HudRow label="Cache read (free)" value={usage.cacheReadTokens} color="#52A77C" />
-          <HudRow label="Cache write" value={usage.cacheCreationTokens} color="#9A9A9A" />
-          <HudRow label="Thinking" value={usage.thinkingTokens} color="#6A8CC7" />
-          <div style={{ height: 1, background: '#2A2A2A', margin: '2px 0' }} />
-          <HudRow label="Total" value={total} color={color} bold />
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-            <span style={{ color: '#8A8A8A' }}>Est. cost</span>
-            <span style={{ color: '#ECECEC', fontFamily: 'monospace' }}>${costUsd.toFixed(3)}</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function HudRow({ label, value, color, bold }: { label: string; value: number; color: string; bold?: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-      <span style={{ color: '#8A8A8A' }}>{label}</span>
-      <span style={{ color, fontFamily: 'monospace', fontWeight: bold ? 700 : 400 }}>
-        {formatTokens(value)}
-      </span>
-    </div>
-  );
 }
 
 const MODE_COLORS: Record<DriveMode, string> = { plan: '#6A8CC7', default: '#52A77C', acceptEdits: '#E0A040' };
@@ -145,7 +52,7 @@ function LiveModePill({ mode }: { mode: string | null }) {
 }
 
 export function StatusBar({
-  isListening, isTranscribing, isStreaming, engineReady, projectPath, projectHostLabel, usage, budget, contextPct, costUsd,
+  isListening, isTranscribing, isStreaming, engineReady, projectPath, projectHostLabel,
   mode, onCycleMode, liveMode, onDrawer, onSettings, onCockpit, onHome,
 }: Props) {
   const folderName = projectPath ? projectPath.split(/[\\/]/).pop() : null;
@@ -251,10 +158,6 @@ export function StatusBar({
         )}
         {/* '' : a Remote Control session on another computer, whose mode the Deck can't know. */}
         {liveMode === '' ? null : liveMode !== undefined ? <LiveModePill mode={liveMode} /> : <ModePill mode={mode} onClick={onCycleMode} />}
-        {/* Only once the open session has used some: an empty gauge is noise. The rank lives in the drawer. */}
-        {engineReady && (contextPct !== null || usage.inputTokens + usage.outputTokens > 0) && (
-          <TokenHUD usage={usage} budget={budget} contextPct={contextPct} costUsd={costUsd} />
-        )}
         <button
           onClick={onCockpit}
           title="Games"
