@@ -77,27 +77,41 @@ const TIDY_JS = `(() => {
   return !!label('Show sidebar');
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
-// remote-control` in a folder), as named in its Environment menu, which lists them as "<name>,
-// 0 of 32 sessions"; and picking one of them there.
+// remote-control` in a folder), and picking one of them there.
+// The folders Remote Control offers ("… of N sessions"). claude.ai lists them behind a Folder button
+// once a computer is the environment; before that (and in its older layout) in the Environment menu,
+// where a computer shows as one entry ("MacBook-Pro / led-window · 3 more folders") to pick first.
 const ENV_MENU_JS = `const w = (ms) => new Promise((r) => setTimeout(r, ms));
-  const button = () => [...document.querySelectorAll('button[aria-label^="Environment:"]')].find((b) => b.offsetParent);
-  for (let i = 0; i < 30 && !button(); i++) await w(300);
-  if (!button()) return null;
-  button().click();
+  const find = (label) => [...document.querySelectorAll('button[aria-label^="' + label + ':"]')].find((b) => b.offsetParent);
   const offered = () => [...document.querySelectorAll('[role=menuitemradio]')].filter((e) => e.offsetParent && /\\bof \\d+ sessions\\b/.test(e.innerText || ''));
-  for (let i = 0; i < 30 && !offered().length; i++) await w(100);
-  const items = offered();
+  const close = () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const open = async (b) => { b.click(); for (let i = 0; i < 30 && !offered().length; i++) await w(100); return offered(); };
+  for (let i = 0; i < 30 && !find('Folder') && !find('Environment'); i++) await w(300);
+  let items = [];
+  if (find('Folder')) items = await open(find('Folder'));
+  if (!items.length && find('Environment')) {
+    if (find('Folder')) close();
+    items = await open(find('Environment'));
+    const computer = !items.length && [...document.querySelectorAll('[role=menuitemradio]')].find((e) => e.offsetParent && /\\bfolders?\\b/.test(e.innerText || ''));
+    if (computer) {
+      computer.click();
+      for (let i = 0; i < 20 && !find('Folder'); i++) await w(150);
+      if (find('Folder')) items = await open(find('Folder'));
+    }
+  }
+  if (!items.length) { close(); return null; }
+  const button = () => find('Folder') || find('Environment');
   const name = (e) => (e.innerText || '').split('\\n').map((t) => t.trim()).find(Boolean) || '';`;
 export const ENVS_JS = `(async () => {
   ${ENV_MENU_JS}
   const names = items.map(name).filter(Boolean);
-  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  close();
   return names;
 })()`;
 export const pickEnvJs = (env: string) => `(async () => {
   ${ENV_MENU_JS}
   const item = items.find((e) => name(e) === ${JSON.stringify(env)});
-  if (!item) { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return null; }
+  if (!item) { close(); return null; }
   item.click();
   await w(250);
   return button()?.getAttribute('aria-label') ?? null;
