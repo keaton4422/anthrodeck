@@ -3,9 +3,11 @@ import type { LiveSession, Machine, PitWall, ProjectTile, RcSession, RemoteTarge
 import { timeAgo } from '../lib/timeAgo';
 import { buildQueue, type QueueEntry } from '../lib/queue';
 import { useLive } from '../hooks/useLive';
+import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
 import { C, folderName, liveSource } from '../lib/ui';
 import { HomeBriefing, type Objective } from './HomeBriefing';
+import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
 
 // Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
 // the order it needs a thumb: waiting on an answer (with the question), what Claude is working in,
@@ -31,8 +33,18 @@ export interface HomeNav {
 type View = 'board' | 'briefing';
 const VIEW_KEY = 'anthrodeck.homeView';
 
-// The board's columns.
-const COLS = 2;
+// The board's lanes, left to right as work flows: waiting to be picked up, being worked on, and
+// done or waiting on the pilot.
+const LANES = [
+  { key: 'idle', title: 'Not running', color: '#8A8A8A', empty: 'Nothing parked.' },
+  { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
+  { key: 'done', title: 'Finished · needs you', color: C.clay, empty: 'Nothing waiting on you.' },
+] as const;
+function laneOf(item: Item): number {
+  if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
+  if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.said ? 2 : 0;
+  return 2;   // the session open here waits on the pilot
+}
 
 interface Props {
   projectPath: string | null;
@@ -46,6 +58,7 @@ interface Props {
   onOpenLive: (s: LiveSession) => void;
   onOpenRc: (s: RcSession) => void;     // its own claude.ai page
   onNewTask: (env: string) => void;     // a new session in a folder a computer offers over Remote Control
+  hintsSlot?: HTMLElement | null;       // the bottom bar's place for this screen's button hints
 }
 
 type Item =
@@ -71,7 +84,7 @@ let envCache: string[] = [];
 const RC_EVERY_MS = 30_000;
 
 const Home = forwardRef<HomeNav, Props>(function Home(
-  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask }, ref,
+  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot }, ref,
 ) {
   // Both computers' projects: the shown one drives the columns, both feed the readout.
   const [walls, setWalls] = useState<Record<Machine, PitWall | null>>(
@@ -122,6 +135,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     const get = () => window.electronAPI.rcSessions().then((r) => {
       if (!on) return;
       rcCache = r.sessions; setRcList(r.sessions);
+      observe(r.sessions);
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
     });
     void get();
@@ -157,6 +171,14 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     ];
     return items.length ? items : [{ kind: 'calm' }];
   }, [queue, current, rc]);
+
+  // The board's lanes: indices into `left`, in its order.
+  const lanes = useMemo(() => {
+    const out: number[][] = LANES.map(() => []);
+    left.forEach((item, i) => { if (item.kind !== 'calm') out[laneOf(item)].push(i); });
+    return out;
+  }, [left]);
+  const calm = left[0]?.kind === 'calm';
 
   const shownProject = useMemo(() => projects.find((p) => p.cwd === drilled) ?? null, [projects, drilled]);
   const right = useMemo<Item[]>(() => shownProject ? [
@@ -195,9 +217,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
 
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'briefing' ? 'briefing' : 'board'));
   useEffect(() => { localStorage.setItem(VIEW_KEY, view); }, [view]);
-  const cols = view === 'board' ? COLS : 1;
-  const stateRef = useRef({ sel, pick, starting, left, right, drilled, cols });
-  stateRef.current = { sel, pick, starting, left, right, drilled, cols };
+  const stateRef = useRef({ sel, pick, starting, left, right, drilled, view, lanes });
+  stateRef.current = { sel, pick, starting, left, right, drilled, view, lanes };
 
   // One set of moves for the pad (through the HomeNav handle) and the keyboard.
   const nav = useMemo<HomeNav>(() => ({
@@ -209,8 +230,18 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         setPick(Math.max(0, Math.min(st.right.length - 1, st.pick + dy)));
         return;
       }
-      const i = st.sel + dx + dy * st.cols;
-      if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / st.cols) === Math.floor(st.sel / st.cols))) setSel(i);
+      if (st.view === 'briefing') {
+        if (dy) setSel(Math.max(0, Math.min(st.left.length - 1, st.sel + dy)));
+        return;
+      }
+      // The Kanban: up/down within a lane, left/right to the next lane with cards, at the same height.
+      const c = st.lanes.findIndex((l) => l.includes(st.sel));
+      if (c < 0) { const first = st.lanes.find((l) => l.length); if (first) setSel(first[0]); return; }
+      const r = st.lanes[c].indexOf(st.sel);
+      if (dy) { const to = st.lanes[c][r + dy]; if (to !== undefined) setSel(to); return; }
+      for (let k = c + dx; k >= 0 && k < st.lanes.length; k += dx) {
+        if (st.lanes[k].length) { setSel(st.lanes[k][Math.min(r, st.lanes[k].length - 1)]); return; }
+      }
     },
     activate() {
       const st = stateRef.current;
@@ -253,7 +284,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'continue' && current) return [{ key: 'continue', name: current.title, op: 'here', line: null, meta: current.project }];
     if (item.kind === 'rc') {
       const r = item.session;
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'busy' ? 'working' : r.said ? 'turn' : 'idle', line: r.said ?? null, meta: null }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'busy' ? 'working' : r.said ? 'turn' : 'idle', line: r.said ?? trackOf(r.ref)?.said ?? null, meta: null, track: trackOf(r.ref) }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -273,42 +304,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     turns ? `${turns} ready for your next move` : '',
   ].filter(Boolean).join(' · ') || (left[0]?.kind === 'calm' ? 'Nothing running yet' : 'All caught up. Nothing waiting on you');
 
-  return (
-    <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '18px 28px 0', gap: 16, position: 'relative' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
-            <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
-          </div>
-        </div>
-        <button
-          onClick={() => nav.toggleView()}
-          style={{
-            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', font: 'inherit',
-            fontSize: 15, fontWeight: 600, color: C.dim, background: 'transparent',
-            border: `1px solid ${C.line}`, borderRadius: 10, padding: '8px 12px',
-          }}
-        >
-          <Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}
-        </button>
-        <button
-          onClick={() => nav.newSession()}
-          style={{
-            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', font: 'inherit',
-            fontSize: 17, fontWeight: 600, color: C.text, background: starting ? C.clayBg : C.panel,
-            border: `1px solid ${starting ? C.clay : C.line}`, borderRadius: 10, padding: '8px 14px',
-          }}
-        >
-          <Glyph b="Y" /> ＋ New session
-        </button>
-      </div>
-
-      {/* The board: every session, in the order it needs the pilot. */}
-      {view === 'board' ? <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 6px 12px 2px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gap: 12, alignItems: 'stretch' }}>
-          {left.map((item, i) => {
+  const card = (item: Item, i: number) => {
             const focused = !starting && sel === i;
             const go = () => { setSel(i); activate(item); };
             if (item.kind === 'continue' && current) {
@@ -326,6 +322,11 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                 <Row key={`rc-${item.session.ref}`} focused={focused} quiet={!busy && !item.session.said} index={i} onClick={go}>
                   <Kicker color={busy ? C.green : item.session.said ? C.clay : C.faint} pulse={busy}>
                     {busy ? 'Working' : item.session.said ? 'Your turn' : 'Idle'}
+                    {(() => {
+                      const t = trackOf(item.session.ref);
+                      const at = t && (busy ? t.busySince : lastBusyAt(t));
+                      return at ? <span style={{ color: C.faint, fontWeight: 500 }}>· {busy ? `for ${minutes(Date.now() - at)}` : `active ${timeAgo(at)}`}</span> : null;
+                    })()}
                   </Kicker>
                   <Title>{item.session.name}</Title>
                   {item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
@@ -365,9 +366,59 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                 {queue.quiet > 0 && <div style={{ fontSize: 15, color: C.faint, marginTop: 6 }}>{queue.quiet} older idle session{queue.quiet === 1 ? '' : 's'} on {remote?.label}</div>}
               </div>
             );
-          })}
+          };
+
+  return (
+    <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: hintsSlot ? '18px 28px 14px' : '18px 28px 0', gap: 16, position: 'relative' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
+            <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
+          </div>
         </div>
-      </div> : (
+        <button
+          onClick={() => nav.toggleView()}
+          style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', font: 'inherit',
+            fontSize: 15, fontWeight: 600, color: C.dim, background: 'transparent',
+            border: `1px solid ${C.line}`, borderRadius: 10, padding: '8px 12px',
+          }}
+        >
+          <Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}
+        </button>
+        <button
+          onClick={() => nav.newSession()}
+          style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', font: 'inherit',
+            fontSize: 17, fontWeight: 600, color: C.text, background: starting ? C.clayBg : C.panel,
+            border: `1px solid ${starting ? C.clay : C.line}`, borderRadius: 10, padding: '8px 14px',
+          }}
+        >
+          <Glyph b="Y" /> ＋ New session
+        </button>
+      </div>
+
+      {/* The board: every session, in the order it needs the pilot. */}
+      {view === 'board' ? (calm ? (
+        <div style={{ flex: 1, minHeight: 0, padding: '2px 6px 12px 2px' }}>{left.map(card)}</div>
+      ) : (
+        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${LANES.length}, minmax(0, 1fr))`, gap: 14 }}>
+          {LANES.map((lane, c) => (
+            <div key={lane.key} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRadius: 16, background: 'rgba(255,255,255,0.015)', border: '1px solid #1f1e1c' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px 8px', fontSize: 15, fontWeight: 600, color: lane.color }}>
+                <span style={{ width: 8, height: 8, borderRadius: 4, background: lane.color }} />
+                {lane.title}
+                <span style={{ marginLeft: 'auto', fontSize: 13, color: C.faint }}>{lanes[c].length}</span>
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, padding: '2px 10px 12px' }}>
+                {lanes[c].length ? lanes[c].map((i) => card(left[i], i)) : <div style={{ fontSize: 14, color: C.faint, padding: '6px 4px' }}>{lane.empty}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )) : (
         <HomeBriefing
           objectives={objectives}
           sel={starting ? null : sel}
@@ -455,11 +506,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         </div>
       )}
 
-      {/* The console's button legend. */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 24, padding: '10px 2px 12px', borderTop: `1px solid ${C.line}`,
-        fontSize: 16, color: C.dim,
-      }}>
+      {/* The console's button legend, in the bottom bar (or here when there's none). */}
+      {(() => {
+        const legend = <>
         {starting ? <>
           <span><Glyph b="A" /> {shownProject ? 'Open' : 'Start'}</span>
           <span><Glyph b="B" /> {shownProject ? 'All projects' : 'Close'}</span>
@@ -471,8 +520,10 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <span><Glyph b="X" /> Games</span>
           <span><Glyph b="L3" /> {view === 'board' ? 'Briefing' : 'Board'}</span>
         </>}
-        <span style={{ marginLeft: 'auto' }}><Glyph b="Menu" /> Settings</span>
-      </div>
+        </>;
+        return hintsSlot ? createPortal(legend, hintsSlot)
+          : <div style={{ display: 'flex', alignItems: 'center', gap: 24, padding: '10px 2px 12px', borderTop: `1px solid ${C.line}`, fontSize: 16, color: C.dim }}>{legend}</div>;
+      })()}
     </div>
   );
 });

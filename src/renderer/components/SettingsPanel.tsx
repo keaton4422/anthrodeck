@@ -107,10 +107,12 @@ export function SettingsPanel({
     setTimeout(() => setSaved(false), 2000);
   };
 
+  // Press twice: a browser confirm box can't be answered with the pad in Game Mode.
+  const [clearArmed, setClearArmed] = useState(false);
   const handleClear = () => {
-    if (window.confirm('Clear all chat history?')) {
-      onClear();
-    }
+    if (!clearArmed) { setClearArmed(true); setTimeout(() => setClearArmed(false), 4000); return; }
+    setClearArmed(false);
+    onClear();
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -344,7 +346,7 @@ export function SettingsPanel({
                 padding: '12px', borderRadius: 8, border: '1px solid rgba(224,82,82,0.35)',
                 background: 'rgba(224,82,82,0.08)', color: '#E05252', fontSize: 15, cursor: 'pointer',
               }}>
-                Clear conversation history
+                {clearArmed ? 'Press again to clear the history' : 'Clear conversation history'}
               </button>
             )}
           </>
