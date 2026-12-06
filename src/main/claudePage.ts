@@ -87,21 +87,17 @@ const SETTLED_JS = `(() => {
   return JSON.stringify({ ready: box && !busy, height: scroller ? scroller.scrollHeight : 0 });
 })()`;
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
-// The latest exchange: down to the end, then back up to where the pilot's last message starts (or
-// Claude's last reply, when that's all that's drawn), so what came back reads from its top.
+// Down to the latest: claude.ai's own "jump to latest", then the scroller's end, twice (its
+// transcript draws rows as they come into view, which can grow it once more).
 const TO_BOTTOM_JS = `(async () => {
   const scroller = document.querySelector('[data-testid="pane-scroller"]')
     || [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
       .sort((a, b) => b.clientHeight - a.clientHeight)[0];
   const jump = [...document.querySelectorAll('[data-testid="jump-to-latest"], button[aria-label="Scroll to bottom"]')].find((e) => e.offsetParent);
   if (jump) jump.click();
-  if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  await new Promise((r) => setTimeout(r, 120));
-  const last = (id) => [...document.querySelectorAll('[data-testid="' + id + '"]')].pop();
-  const start = last('user-message') || last('assistant-message');
-  if (start && scroller) {
-    const top = start.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    if (top < 0 || top > 24) scroller.scrollTop += top - 12;
+  for (let i = 0; i < 2 && scroller; i++) {
+    scroller.scrollTop = scroller.scrollHeight;
+    await new Promise((r) => setTimeout(r, 150));
   }
 })()`;
 // What Claude is doing in a session right now, as its page says it ("Running tests…"), if anything.
@@ -195,11 +191,17 @@ export const PAD_JS = `(() => {
       && getComputedStyle(e).visibility !== 'hidden';
   };
   const openMenu = () => [...document.querySelectorAll('[role=menu], [role=listbox], [role=dialog]')].find((m) => m.offsetParent && usable(m));
-  // What the ring can go to: an open menu's items, else everything on screen (not a control inside
-  // another one, which pressing the outer one covers).
+  // What the ring can go to: an open menu's items; else the controls around the conversation (the
+  // box and its buttons, an approval or a question to answer), not the ones inside it (copy
+  // buttons, file links), which the pad would otherwise hop through on its way down, nor the page's
+  // header. Not a control inside another one either, which pressing the outer one covers.
   const controls = () => {
-    const root = openMenu() || document;
-    return [...root.querySelectorAll(CONTROL)].filter((e) => usable(e) && !(e.parentElement && e.parentElement.closest(CONTROL)));
+    const menu = openMenu();
+    const all = [...(menu || document).querySelectorAll(CONTROL)].filter((e) => usable(e) && !(e.parentElement && e.parentElement.closest(CONTROL)));
+    if (menu) return all;
+    const pane = document.querySelector('[data-testid="pane-scroller"]');
+    const top = pane ? pane.getBoundingClientRect().top + 4 : 0;
+    return all.filter((e) => !e.closest('[data-testid="transcript-rows"]') && e.getBoundingClientRect().top >= top);
   };
   const light = (e) => {
     if (lit === e) return;
@@ -218,10 +220,16 @@ export const PAD_JS = `(() => {
   window.__adKey = (dir) => step(dir);
   const centre = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   // The nearest control that way from the ringed one (from the screen's edge with none ringed).
+  // Up and down scroll the conversation, unless the ring is on something (a menu, an approval, the
+  // box's buttons) with more of them that way. Left and right move the ring along those.
   const step = (dir) => {
+    const vertical = dir === 'up' || dir === 'down';
     const all = controls();
-    const from = lit && lit.isConnected && all.includes(lit) ? centre(lit)
-      : { x: innerWidth / 2, y: dir === 'up' ? innerHeight : dir === 'down' ? 0 : innerHeight / 2 };
+    const on = lit && lit.isConnected && all.includes(lit);
+    if (vertical && !on && !openMenu()) { light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
+    const from = on ? centre(lit)
+      : vertical ? { x: innerWidth / 2, y: dir === 'up' ? innerHeight : 0 }
+        : { x: dir === 'left' ? innerWidth : 0, y: innerHeight - 40 };
     let best = null, score = Infinity;
     for (const e of all) {
       if (e === lit) continue;
