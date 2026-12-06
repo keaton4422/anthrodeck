@@ -3,9 +3,7 @@ import { StatusBar } from './components/StatusBar';
 import { ChatView } from './components/ChatView';
 import { InputBar, type ComposerHandle } from './components/InputBar';
 import { SettingsPanel } from './components/SettingsPanel';
-import ProjectDrawer from './components/ProjectDrawer';
 import AskUserModal from './components/AskUserModal';
-import ShareModal from './components/ShareModal';
 import GameCanvas, { GameMenu, type LapCard } from './components/GameCanvas';
 import { finished, lastWords, nextSelection, railOrder, shouldStart, stillDismissed, type Job } from './lib/intermission';
 import type { CommsDraft } from './components/CommsRail';
@@ -60,7 +58,9 @@ const SESSION_TOKEN_BUDGET = 200_000;
 
 export default function App() {
   const [showSettings, setShowSettings] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Where the bottom bar takes a screen's button hints (Home portals its legend there).
+  const [hintsSlot, setHintsSlot] = useState<HTMLDivElement | null>(null);
+  const drawerOpen = false;   // the old project drawer is gone; kept as a name for the pad checks
   const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
   // Cards wait their turn: a live session on the remote computer can ask while this one does.
   const [questions, setQuestions] = useState<PendingQuestion[]>([]);
@@ -68,7 +68,6 @@ export default function App() {
   const [pendingTeach, setPendingTeach] = useState<TeachRequest | null>(null);
   const [teachRedirectSignal, setTeachRedirectSignal] = useState(0);
   const [voiceRejecting, setVoiceRejecting] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [cockpitOpen, setCockpitOpen] = useState(false);
   // Home is the launch screen; the chat takes over once a session is under way.
   const [showHome, setShowHome] = useState(true);
@@ -113,8 +112,6 @@ export default function App() {
   useEffect(() => { if (!cockpitOpen) setGameMenuOpen(false); }, [cockpitOpen]);
   const [engineReady, setEngineReady] = useState(true);
   const [apiKey, setApiKey] = useStore<string>('apiKey', '');
-  const [previewPort, setPreviewPort] = useStore<number>('previewPort', 5757);
-  const [previewHttps, setPreviewHttps] = useStore<boolean>('previewHttps', false);
   const [cockpitMode, setCockpitMode] = useStore<string>('cockpitMode', 'cockpit-flight');
   // On-device voice (whisper): ready once its engine and model are here. Settings asks again
   // after downloading the model.
@@ -423,9 +420,9 @@ export default function App() {
       return;
     }
     if (action === 'git-commit') {
-      // Commit needs a message — hand off to the drawer's git tab rather than guessing one.
-      setDrawerOpen(true);
-      showToast('Opened git panel — dictate a commit message.');
+      // Claude writes the message: it knows what changed and why.
+      sendMessage('Commit the changes so far, with a clear commit message.');
+      showToast('Asked Claude to commit.');
       return;
     }
     const cmd = commandForAction(action);
@@ -824,6 +821,8 @@ export default function App() {
       if (homeOwnsPad) { if (!homeNav.current?.back() && messages.length) setShowHome(false); return; }
       if (liveOwnsPad) { setLiveOpen(null); return; }
       if (rcOwnsPad) { closeRc(); return; }
+      // Settings: B closes it, back where the pilot was. (Menu opens it; B never does.)
+      if (settingsOwnsPad) { setShowSettings(false); return; }
       if (pendingTeach) { setTeachRedirectSignal((s) => s + 1); return; }
       if (pendingWrite) {
         // Toggle spoken-rejection push-to-talk.
@@ -836,7 +835,8 @@ export default function App() {
       } else if (pendingQuestion) {
         answerOption(1);
       } else if (!cockpitOpen) {
-        setShowSettings((s) => !s);
+        // The Deck's own session: back to Home.
+        setShowHome(true);
       }
     },
     onYPress: (mod) => {
@@ -851,7 +851,6 @@ export default function App() {
       if (gameOwnsPad) return;
       if (!cockpitOpen && tryChord(mod, 'Y')) return;
       if (pendingQuestion) answerOption(3);
-      else if (!cockpitOpen) setDrawerOpen((s) => !s);
     },
     // Start: Settings normally; in the cockpit it opens and closes the game menu; on a card from
     // another computer, not now.
@@ -869,10 +868,9 @@ export default function App() {
       telemetry.emit({ type: 'crash' });
       showToast('Brake: Claude interrupted.');
     },
-    // L3 — the project drawer.
+    // L3 on Home: the board or the briefing.
     onL3Press: () => {
-      if (homeOwnsPad) { homeNav.current?.toggleView(); return; }   // Home: the board or the briefing
-      if (!cockpitOpen && !modalActive) setDrawerOpen((s) => !s);
+      if (homeOwnsPad) homeNav.current?.toggleView();
     },
     // R3 does nothing: on the Deck a light press on the right trackpad sends it (Steam's layout), so
     // anything bound here fires by accident. Settings is on Menu.
@@ -961,11 +959,6 @@ export default function App() {
     showToast(machine === 'remote' ? `New session on ${remoteTarget?.label}.` : 'New session.');
   }, [isStreaming, projectPath, projectHost, adoptProject, clearMessages, showToast, remoteTarget]);
 
-  // Inject file path into input when user taps a file in the drawer
-  const handleFileClick = useCallback((file: string) => {
-    sendMessage(`Read the file ${file} and tell me about it`);
-    setDrawerOpen(false);
-  }, [sendMessage]);
 
   // Auto-scroll to bottom on new messages, and when an edit card arrives (it renders at the end of
   // the chat, and the pilot must see it to approve it).
@@ -978,30 +971,7 @@ export default function App() {
   return (
     <div className="app-root" style={kbUp ? { paddingBottom: '44vh', boxSizing: 'border-box' } : undefined}>
       {kbUp && <KeyboardGone onTap={() => setKbUp(false)} />}
-      <StatusBar
-        isListening={dictationListening}
-        isTranscribing={transcribing}
-        isStreaming={isStreaming}
-        engineReady={engineReady}
-        projectPath={projectPath}
-        projectHostLabel={projectHost ? remoteTarget?.label ?? projectHost : null}
-        mode={mode}
-        liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
-        onCycleMode={cycleMode}
-        onDrawer={() => setDrawerOpen((s) => !s)}
-        onSettings={() => setShowSettings((s) => !s)}
-        onCockpit={() => setCockpitOpen((s) => !s)}
-        onHome={() => { setShowSettings(false); setShowHome(true); }}
-      />
       <SectorStrip sectors={sectors} />
-
-      {/* Project drawer (slides in from left, over content) */}
-      <ProjectDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        otherComputer={remoteTarget?.label ?? null}
-        onShare={() => { setDrawerOpen(false); setShareOpen(true); }}
-      />
 
       {showSettings ? (
         <SettingsPanel
@@ -1031,7 +1001,7 @@ export default function App() {
       ) : rcOpen ? (
         <ClaudePage
           session={rcOpen}
-          covered={modalActive || drawerOpen || cockpitOpen || radialOpen || shareOpen || !!folderPick}
+          covered={modalActive || cockpitOpen || radialOpen || !!folderPick}
           onBack={closeRc}
         />
       ) : liveShown ? (
@@ -1063,6 +1033,7 @@ export default function App() {
       ) : showHome ? (
         <Home
           ref={homeNav}
+          hintsSlot={hintsSlot}
           projectPath={projectPath}
           projectHost={projectHost}
           current={currentSession}
@@ -1103,6 +1074,23 @@ export default function App() {
         </>
       )}
 
+      {/* The one bar, along the bottom (components/StatusBar.tsx). */}
+      <StatusBar
+        isListening={dictationListening}
+        isTranscribing={transcribing}
+        isStreaming={isStreaming}
+        engineReady={engineReady}
+        projectPath={projectPath}
+        projectHostLabel={projectHost ? remoteTarget?.label ?? projectHost : null}
+        mode={mode}
+        liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
+        onCycleMode={cycleMode}
+        hintsRef={setHintsSlot}
+        onSettings={() => setShowSettings((s) => !s)}
+        onCockpit={() => setCockpitOpen((s) => !s)}
+        onHome={() => { setShowSettings(false); setShowHome(true); }}
+      />
+
       {/* ask_user modal — Claude paused to ask the pilot a question */}
       {pendingQuestion && (
         <AskUserModal question={pendingQuestion} onSelect={answerQuestion} onSkip={canSkip ? skipQuestion : undefined} />
@@ -1118,16 +1106,6 @@ export default function App() {
         />
       )}
 
-      {/* Share preview over LAN */}
-      {shareOpen && (
-        <ShareModal
-          onClose={() => setShareOpen(false)}
-          port={previewPort}
-          onPortChange={setPreviewPort}
-          https={previewHttps}
-          onHttpsChange={setPreviewHttps}
-        />
-      )}
 
       {/* Radial menu (hold Select / trackpad center-click) */}
       {radialOpen && <RadialMenu selected={radialIndex} />}
