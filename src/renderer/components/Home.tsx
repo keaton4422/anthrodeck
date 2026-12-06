@@ -81,6 +81,8 @@ const OTHER_FRESH_MS = 60_000;
 // Every Remote Control session on the account (main/rcSessions.ts), kept between visits.
 let rcCache: RcSession[] = [];
 let envCache: string[] = [];
+// What Claude is doing in each session whose page is loaded (main/claudePage.ts), by ref.
+let doingCache: Record<string, string> = {};
 const RC_EVERY_MS = 30_000;
 
 const Home = forwardRef<HomeNav, Props>(function Home(
@@ -130,12 +132,24 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     [live, projectHost]);
   // Remote Control sessions on any computer, apart from the ones already here in full over SSH.
   const [rcList, setRcList] = useState<RcSession[]>(rcCache);
+  const [doing, setDoing] = useState<Record<string, string>>(doingCache);
+  // What they're doing changes faster than the list: read it from the loaded pages every few seconds.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void window.electronAPI.claudeDoing().then((d) => { doingCache = d; setDoing(d); }).catch(() => {});
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, []);
   useEffect(() => {
     let on = true;
     const get = () => window.electronAPI.rcSessions().then((r) => {
       if (!on) return;
       rcCache = r.sessions; setRcList(r.sessions);
       observe(r.sessions);
+      // The ones likeliest opened next, loaded ahead: done (with a reply), then running.
+      const next = [...r.sessions.filter((x) => x.status !== 'busy' && x.said), ...r.sessions.filter((x) => x.status === 'busy')];
+      window.electronAPI.claudePrewarm(next.map((x) => x.ref));
+      void window.electronAPI.claudeDoing().then((d) => { if (on) { doingCache = d; setDoing(d); } }).catch(() => {});
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
     });
     void get();
@@ -284,7 +298,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'continue' && current) return [{ key: 'continue', name: current.title, op: 'here', line: null, meta: current.project }];
     if (item.kind === 'rc') {
       const r = item.session;
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'busy' ? 'working' : r.said ? 'turn' : 'idle', line: r.said ?? trackOf(r.ref)?.said ?? null, meta: null, track: trackOf(r.ref) }];
+      const busy = r.status === 'busy';
+      return [{ key: `rc-${r.ref}`, name: r.name, op: busy ? 'working' : r.said ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -292,7 +307,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       return [{ key: `live-${l.sessionId}`, name: l.name || folderName(l.cwd), op: item.group, line: line ?? null, meta: `${folderName(l.cwd)} · ${timeAgo(l.updatedAt)}` }];
     }
     return [];
-  }), [left, current]);
+  }), [left, current, doing]);
   const needs = queue.needs.length;
   const working = queue.working.length + rc.busy.length;
   const turns = queue.turn.length + rc.idle.filter((r) => r.said).length;
@@ -329,7 +344,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                     })()}
                   </Kicker>
                   <Title>{item.session.name}</Title>
-                  {item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
+                  {busy && doing[item.session.ref]
+                    ? <div style={{ fontSize: 15, color: C.green, marginTop: 4, fontFamily: 'JetBrains Mono, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>› {doing[item.session.ref]}</div>
+                    : item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
                 </Row>
               );
             }

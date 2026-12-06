@@ -80,19 +80,35 @@ const TIDY_JS = `(() => {
 // transcript is (it fills in over a few moments; shown sooner, the pilot watches it jump).
 const SETTLED_JS = `(() => {
   const box = [...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.offsetParent);
-  const busy = [...document.querySelectorAll('[aria-busy="true"], [class*="animate-pulse"], [class*="skeleton"], [role=progressbar]')]
-    .some((e) => e.offsetParent && e.getBoundingClientRect().height > 8);
+  const busy = [...document.querySelectorAll('[aria-busy="true"], [class*="animate-pulse"], [class*="skeleton"], [role=progressbar], [data-testid="pending-nav-scrim"], [data-testid="pending-nav-frame"]')]
+    .some((e) => e.offsetParent && e.getBoundingClientRect().height > 8 && Number(getComputedStyle(e).opacity) > 0.05);
   const scroller = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
     .sort((a, b) => b.clientHeight - a.clientHeight)[0];
   return JSON.stringify({ ready: box && !busy, height: scroller ? scroller.scrollHeight : 0 });
 })()`;
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
-const TO_BOTTOM_JS = `(() => {
-  const b = [...document.querySelectorAll('button[aria-label="Scroll to bottom"]')].find((e) => e.offsetParent);
-  if (b) b.click();
-  const scroller = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
-    .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+// The latest exchange: down to the end, then back up to where the pilot's last message starts (or
+// Claude's last reply, when that's all that's drawn), so what came back reads from its top.
+const TO_BOTTOM_JS = `(async () => {
+  const scroller = document.querySelector('[data-testid="pane-scroller"]')
+    || [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
+      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+  const jump = [...document.querySelectorAll('[data-testid="jump-to-latest"], button[aria-label="Scroll to bottom"]')].find((e) => e.offsetParent);
+  if (jump) jump.click();
   if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  await new Promise((r) => setTimeout(r, 120));
+  const last = (id) => [...document.querySelectorAll('[data-testid="' + id + '"]')].pop();
+  const start = last('user-message') || last('assistant-message');
+  if (start && scroller) {
+    const top = start.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (top < 0 || top > 24) scroller.scrollTop += top - 12;
+  }
+})()`;
+// What Claude is doing in a session right now, as its page says it ("Running tests…"), if anything.
+const DOING_JS = `(() => {
+  const line = document.querySelector('[data-testid="code-working-line"]');
+  const text = line && line.offsetParent ? (line.innerText || '').trim().split('\\n')[0] : '';
+  return text.slice(0, 140);
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
@@ -193,8 +209,13 @@ export const PAD_JS = `(() => {
       e.__adOutline = e.style.outline; e.__adOffset = e.style.outlineOffset;
       e.style.outline = '3px solid #CC785C'; e.style.outlineOffset = '2px';
       e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // Focus too (not the box): a controller sending keys then presses it with Enter, and the
+      // arrow keys stop recalling old messages in the box.
+      if (!e.matches(BOX)) { try { e.focus({ preventScroll: true }); } catch {} }
     }
   };
+  // The arrow keys, when main takes them from the box (a controller set up to send keys).
+  window.__adKey = (dir) => step(dir);
   const centre = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   // The nearest control that way from the ringed one (from the screen's edge with none ringed).
   const step = (dir) => {
@@ -278,8 +299,11 @@ function watchPad(wc: WebContents, onPress: (p: PadPress) => void): void {
   });
 }
 const PAD_WORLD = 1077;
+const ARROWS: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 // Session pages kept alive in the background besides the one open (each a full claude.ai page).
-const PARKED_MAX = 3;
+const PARKED_MAX = 4;
+// Of those, how many Home may load ahead for the sessions most likely opened next.
+const WARM_MAX = 2;
 
 // Steam's keyboard covers about this much of the bottom of the screen in Game Mode. While it's up
 // the page is drawn above it, so the box being typed in stays in sight.
@@ -336,6 +360,7 @@ export class ClaudePage {
   // The session the current page is on, and the pages of the last few left open in the background
   // (most recent last): going back to one shows it at once, already up to date.
   private viewRef: string | null = null;
+  private warming = false;
   private parked = new Map<string, WebContentsView>();
   private space: Rectangle | null = null;
   private envs: { names: string[]; at: number } | null = null;
@@ -363,9 +388,14 @@ export class ClaudePage {
       return { action: 'deny' };
     });
     wc.on('before-input-event', (e, input) => {
-      if (input.type === 'keyDown' && input.key === 'Escape' && !input.alt && !input.control) {
+      if (input.type !== 'keyDown' || input.alt || input.control || input.meta) return;
+      if (input.key === 'Escape') { e.preventDefault(); this.deps.onClose(); return; }
+      // Arrow keys move the ring (and scroll past the last control), like the D-pad, unless the
+      // pilot is typing: in the box they'd page through old messages instead.
+      const dir = ARROWS[input.key];
+      if (dir && !this.typing) {
         e.preventDefault();
-        this.deps.onClose();
+        void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adKey && window.__adKey('${dir}')` }]).catch(() => {});
       }
     });
     watchPad(wc, (p) => {
@@ -452,6 +482,46 @@ export class ClaudePage {
     });
   }
 
+  // Load ahead, out of sight, the pages of the sessions the pilot is likely to open next (Home's
+  // order: what needs them, then what's running), so opening one is instant. A few at most.
+  async prewarm(refs: string[]): Promise<void> {
+    if (this.warming || !(await this.signedIn())) return;
+    this.warming = true;
+    try {
+      const known = this.deps.remembered();
+      const want = refs.filter((r) => r && known[r] && r !== this.viewRef).slice(0, WARM_MAX);
+      for (const ref of want) {
+        if (this.parked.has(ref) || ref === this.viewRef) continue;
+        const view = this.make();
+        const wc = view.webContents;
+        wc.setAudioMuted(true);
+        const { bounds, zoom } = column(this.space ?? { x: 0, y: 0, width: 1280, height: 690 });
+        view.setBounds(bounds);
+        await wc.loadURL(known[ref]).catch(() => {});
+        if (wc.isDestroyed()) continue;
+        wc.setZoomFactor(zoom);
+        await this.tidy(wc);
+        await this.settle(wc);
+        if (wc.isDestroyed() || this.parked.has(ref) || ref === this.viewRef) { if (!wc.isDestroyed()) wc.close(); continue; }
+        this.parked.set(ref, view);
+        this.evict();
+      }
+    } finally { this.warming = false; }
+  }
+
+  // What Claude is doing right now in each session whose page is loaded (current or kept).
+  async doing(): Promise<Record<string, string>> {
+    const pages: [string, WebContentsView][] = [...this.parked.entries()];
+    if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);
+    const out: Record<string, string> = {};
+    await Promise.all(pages.map(async ([ref, v]) => {
+      if (v.webContents.isDestroyed()) return;
+      const text = await v.webContents.executeJavaScript(DOING_JS).catch(() => '') as string;
+      if (text) out[ref] = text;
+    }));
+    return out;
+  }
+
   // The current page, if it's on a session, to the background; the next page is a new one. Past a
   // few, the oldest one closes.
   private park(): void {
@@ -463,6 +533,10 @@ export class ClaudePage {
     this.parked.delete(ref);
     this.parked.set(ref, v);
     this.view = null;
+    this.evict();
+  }
+
+  private evict(): void {
     while (this.parked.size > PARKED_MAX) {
       const [oldest, old] = this.parked.entries().next().value as [string, WebContentsView];
       this.parked.delete(oldest);

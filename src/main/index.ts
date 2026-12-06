@@ -242,6 +242,11 @@ ipcMain.on('claude:learn', (_, list: unknown) => {
   void page()?.learn(sessions);
 });
 ipcMain.on('claude:hide', () => claudePage?.hide());
+// Home's likeliest next sessions, loaded ahead out of sight; and what Claude is doing in the loaded ones.
+ipcMain.on('claude:prewarm', (_, refs: unknown) => {
+  if (Array.isArray(refs)) void page()?.prewarm(refs.filter((r): r is string => typeof r === 'string'));
+});
+ipcMain.handle('claude:doing', () => claudePage?.doing() ?? {});
 // Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
 ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
