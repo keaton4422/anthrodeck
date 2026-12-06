@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SteamGame } from '../types';
 import { GAME_MODES } from '../game/registry';
@@ -14,6 +15,7 @@ import type { Sector } from '../types';
 import type { Checkpoint } from '../lib/season';
 import type { Job } from '../lib/intermission';
 import { Glyph, withGlyphs } from './Glyph';
+import { BarHint } from './StatusBar';
 import { CommsRail, RAIL_W } from './CommsRail';
 import { turnOf, type Turn } from '../lib/intermission';
 import { C } from '../lib/ui';
@@ -327,12 +329,13 @@ function updateLabel(u: { pct: number | null } | null | undefined): string | nul
 }
 
 export function GameMenu({
-  telemetry, freeplay, modIds, selectedId, nav, onPick, onPlaySteam, running, onResume, onClose, onLeave, leaveLabel,
+  telemetry, freeplay, modIds, selectedId, nav, onPick, onPlaySteam, running, onResume, onClose, onLeave, leaveLabel, hintsSlot,
 }: {
   telemetry: GameMode[]; freeplay: GameMode[]; modIds: Set<string>; selectedId: string;
   nav: React.MutableRefObject<PadFocus | null>; onPick: (id: string) => void; onClose: () => void;
   onPlaySteam?: (appid: string, name: string) => void;
   running: { appid: string; name: string; update?: { pct: number | null } | null } | null; onResume?: () => void;
+  hintsSlot?: HTMLElement | null;   // the bottom bar's place for its button hints
   leaveLabel?: string;
   onLeave: () => void;
 }) {
@@ -418,19 +421,31 @@ export function GameMenu({
         width: '100%', display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto',
         padding: '8px 10px 14px', boxSizing: 'border-box', scrollPadding: 10,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
+        {hintsSlot ? (
+          <>
             <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.16em', color: '#ECECEC' }}>GAMES</div>
-            <div style={{ fontSize: 12, color: '#6A6A6A', marginTop: 3 }}>{withGlyphs('[D-pad] move · [A] play · [B] or [Menu] close')}</div>
+            {/* Its buttons, in the bottom bar with everyone else's. */}
+            {createPortal(<>
+              <BarHint b="D-pad" label="Move" />
+              <BarHint b="A" label="Play" onPress={() => nav.current?.activate()} />
+              <BarHint b="B" label="Close" onPress={onClose} />
+            </>, hintsSlot)}
+          </>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.16em', color: '#ECECEC' }}>GAMES</div>
+              <div style={{ fontSize: 12, color: '#6A6A6A', marginTop: 3 }}>{withGlyphs('[D-pad] move · [A] play · [B] or [Menu] close')}</div>
+            </div>
+            <button onClick={onClose} style={hdrBtn} title="Close (B)">✕</button>
           </div>
-          <button onClick={onClose} style={hdrBtn} title="Close (B)">✕</button>
-        </div>
+        )}
         {/* The way out with the pad alone: the game may have come up by itself. */}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button onClick={onLeave} style={{
+          {!hintsSlot && <button onClick={onLeave} style={{
             padding: '10px 16px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
             border: '1px solid #2A2A2A', background: '#151515', color: '#ECECEC',
-          }}>{leaveLabel ?? '← Leave the Game · Back to Your Sessions'}</button>
+          }}>{leaveLabel ?? '← Leave the Game · Back to Your Sessions'}</button>}
           {running && onResume && (
             <button data-resume onClick={onResume} style={{
               padding: '10px 16px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',

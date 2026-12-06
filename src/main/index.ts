@@ -2,7 +2,7 @@
 import './steamOverlayGuard';
 import { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, nativeTheme } from 'electron';
 import path from 'path';
-import { exec, execFile } from 'child_process';
+import { exec, execFile, spawn } from 'child_process';
 import os from 'os';
 import fs from 'fs';
 import Store from 'electron-store';
@@ -660,7 +660,18 @@ ipcMain.handle('updater:download', async () => {
   try { await autoUpdater.downloadUpdate(); }
   catch (e) { mainWindow?.webContents.send('updater:error', (e as Error).message); }
 });
-ipcMain.on('updater:install', () => { autoUpdater.quitAndInstall(false, true); });
+// Installing the update. Started by Steam (Game Mode), AnthroDeck asks Steam to start it again once
+// it has quit: a copy started by the updater itself would run outside Steam, where Game Mode never
+// shows it.
+ipcMain.on('updater:install', () => {
+  const gameId = process.env.SteamGameId;
+  if (process.platform === 'linux' && gameId && /^\d+$/.test(gameId)) {
+    spawn('sh', ['-c', `sleep 6; steam steam://rungameid/${gameId}`], { detached: true, stdio: 'ignore' }).unref();
+    autoUpdater.quitAndInstall(true, false);
+    return;
+  }
+  autoUpdater.quitAndInstall(false, true);
+});
 
 // ─── App lifecycle ─────────────────────────────────────────────────────────────
 // `AnthroDeck.AppImage --version` prints the version and exits without opening a window. Trivial,

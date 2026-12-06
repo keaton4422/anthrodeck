@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RcSession } from '../types';
-import { Glyph, withGlyphs } from './Glyph';
+import { createPortal } from 'react-dom';
+import { BarHint } from './StatusBar';
 import { C } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 import { TermLoader } from './TermLoader';
@@ -22,9 +23,10 @@ interface Props {
   session: PageFor;
   covered: boolean;      // a card, menu or game over it: the page steps aside (it would draw on top)
   onBack: () => void;
+  hintsSlot?: HTMLElement | null;   // the bottom bar's place for this screen's button hints
 }
 
-export function ClaudePage({ session, covered, onBack }: Props) {
+export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
   const spot = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,22 +51,17 @@ export function ClaudePage({ session, covered, onBack }: Props) {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: '8px 24px', borderBottom: `1px solid ${C.line}`, display: 'flex', alignItems: 'center', gap: 14 }}>
-        <div style={{ minWidth: 0, flex: 1, fontSize: 15, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {session.name}
-          <span style={{ fontSize: 12, color: C.dim, marginLeft: 10 }}>
-            {session.ref ? 'claude.ai · on another computer'
-              : session.env ? 'claude.ai · say what to do, then send'
-                : 'once, with your Claude account; back to Settings after'}
-          </span>
-        </div>
-        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}>{withGlyphs('[D-pad] ↕ scroll · ↔ buttons · [A] select')}</div>
-        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}><Glyph b="X" /> Type</div>
-        <button onClick={onBack} style={{
-          padding: '6px 12px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
-          border: `1px solid ${C.line}`, background: 'transparent', color: C.dim,
-        }}><Glyph b="B" /> Back</button>
-      </div>
+      {/* Its buttons, in the bottom bar with everyone else's. */}
+      {hintsSlot && createPortal(<>
+        <span style={{ color: C.text, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.name}</span>
+        {session.ref || session.env ? <>
+          <BarHint b="D-pad" label="Scroll · Buttons" />
+          <BarHint b="A" label="Select" />
+          <BarHint b="X" label="Type" onPress={() => void window.electronAPI.claudeBox()} />
+          <BarHint b="L2" label="Talk" />
+        </> : null}
+        <BarHint b="B" label="Back" onPress={onBack} />
+      </>, hintsSlot)}
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
         {session.ref

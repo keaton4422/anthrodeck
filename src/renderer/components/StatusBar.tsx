@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { DriveMode } from '../types';
 import { DRIVE_MODE_LABELS, DRIVE_MODE_SHORT, SESSION_MODE_SHORT } from '../../main/engine/config';
 import { Logo } from './Logo';
+import { Glyph } from './Glyph';
 
 interface Props {
   isListening: boolean;
@@ -70,7 +71,6 @@ export function StatusBar({
     setArmed(false);
     onQuitGame(game.appid);
   };
-  const folderName = projectPath ? projectPath.split(/[\\/]/).pop() : null;
   const chip: React.CSSProperties = {
     background: 'none', border: '1px solid #333', borderRadius: 8, padding: '5px 11px', color: '#9A9A9A',
     cursor: 'pointer', fontSize: 14, fontWeight: 600, lineHeight: 1, whiteSpace: 'nowrap',
@@ -85,11 +85,6 @@ export function StatusBar({
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', color: '#ECECEC' }}>
           ANTHRO<span style={{ color: '#CC785C' }}>DECK</span>
         </span>
-        {folderName && (
-          <span style={{ fontSize: 13, color: '#6A6A6A', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            · {folderName}{projectHostLabel ? ` · on ${projectHostLabel}` : ''}
-          </span>
-        )}
       </button>
 
       {/* The screen's hints (Home puts its legend here). */}
@@ -137,5 +132,18 @@ function BatteryMeter({ pct, charging }: { pct: number; charging: boolean }) {
       {charging && <span style={{ fontSize: 12 }}>⚡</span>}
       {pct}%
     </span>
+  );
+}
+
+// One of a screen's button hints in the bottom bar: the button and what it does, and a tap does it.
+// Every screen puts its hints here (through the bar's slot), so the buttons are always in one place.
+export function BarHint({ b, label, onPress }: { b?: string; label: string; onPress?: () => void }) {
+  const body = <>{b && <Glyph b={b} />}{label}</>;
+  if (!onPress) return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, whiteSpace: 'nowrap' }}>{body}</span>;
+  return (
+    <button onClick={onPress} style={{
+      display: 'inline-flex', alignItems: 'center', gap: 2, whiteSpace: 'nowrap', background: 'none', border: 'none',
+      padding: '4px 2px', color: 'inherit', font: 'inherit', cursor: 'pointer',
+    }}>{body}</button>
   );
 }
