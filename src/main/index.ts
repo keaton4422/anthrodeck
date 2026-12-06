@@ -11,7 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { liveEvents, registerEngineIpc } from './engine/bridge';
 import { chime, news, pingKind, type Heard } from './pings';
 import type { LiveStatus } from '../renderer/types';
-import { canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
+import { ancestors, canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
 import { readBattery } from './battery';
 import { Beside, canBeside, realDeps } from './beside';
 import { ClaudePage } from './claudePage';
@@ -193,7 +193,7 @@ ipcMain.handle('steam:art', (_, appid: string) => steamArt(appid));
 ipcMain.handle('steam:running', async () => {
   if (process.platform !== 'linux') return [];
   const out = await new Promise<string>((resolve) => execFile('ps', ['-eo', 'pid=,args='], { timeout: 5000 }, (_e, o) => resolve(String(o ?? ''))));
-  const ids = runningAppIds(out);
+  const ids = runningAppIds(out, ancestors());
   if (!ids.length) return [];
   const names = new Map(listSteamGames().map((g) => [g.appid, g.name]));
   return ids.map((appid) => ({ appid, name: names.get(appid) ?? `App ${appid}` }));

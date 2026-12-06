@@ -33,4 +33,8 @@ describe('running Steam games', () => {
     ].join('\n');
     expect(runningAppIds(ps)).toEqual(['1145360']);
   });
+  it('leaves out AnthroDeck\'s own launcher', () => {
+    const ps = ' 700 reaper SteamLaunch AppId=3275856054 -- AnthroDeck.AppImage\n 812 reaper SteamLaunch AppId=1145360 -- game';
+    expect(runningAppIds(ps, new Set([700, 701]))).toEqual(['1145360']);
+  });
 });

@@ -222,14 +222,29 @@ export function canHandoff(): { ok: boolean; back: string | null; backApp: strin
   return { ok: process.platform === 'linux' && !!back && !!backApp && fs.existsSync('/usr/bin/systemd-run'), back, backApp };
 }
 
-// The Steam games running now, from their launchers ("reaper SteamLaunch AppId=NNN -- …").
-export function runningAppIds(psOut: string): string[] {
+// The Steam games running now, from their launchers ("reaper SteamLaunch AppId=NNN -- …"), apart
+// from the launchers in `mine` (AnthroDeck's own: Steam starts it like a game).
+export function runningAppIds(psOut: string, mine: Set<number> = new Set()): string[] {
   const ids = new Set<string>();
   for (const line of psOut.split('\n')) {
     const m = /\breaper\b.*\bSteamLaunch AppId=(\d+)(\s|$)/.exec(line);
-    if (m && m[1] !== '0') ids.add(m[1]);
+    if (!m || m[1] === '0' || mine.has(Number(line.trim().split(/\s+/)[0]))) continue;
+    ids.add(m[1]);
   }
   return [...ids];
+}
+
+// This process and the ones it runs under, up to init (Linux only; empty elsewhere).
+export function ancestors(pid = process.pid): Set<number> {
+  const out = new Set<number>();
+  for (let p = pid, i = 0; p > 1 && i < 64; i++) {
+    out.add(p);
+    try {
+      const stat = fs.readFileSync(`/proc/${p}/stat`, 'utf8');
+      p = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+    } catch { break; }
+  }
+  return out;
 }
 
 // Quit a running game without Steam's menu: end its launcher (Steam's reaper ends the game with
@@ -237,8 +252,9 @@ export function runningAppIds(psOut: string): string[] {
 export function quitGame(appid: string, run = execFileText, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
   const pids = async () => {
     const out = await run('ps', ['-eo', 'pid=,args=']);
+    const mine = ancestors();
     return out.split('\n').map((l) => l.trim()).filter((l) => new RegExp(`\\breaper\\b.*\\bSteamLaunch AppId=${appid}(\\s|$)`).test(l))
-      .map((l) => Number(l.split(/\s+/)[0])).filter((n) => n > 1);
+      .map((l) => Number(l.split(/\s+/)[0])).filter((n) => n > 1 && !mine.has(n));
   };
   return (async () => {
     const first = await pids();
