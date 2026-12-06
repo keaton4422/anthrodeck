@@ -9,7 +9,8 @@ import { TermLoader } from './TermLoader';
 // prompts and approvals, with nothing installed on the computer it runs on. The main process
 // draws the page over the space this component leaves for it, so this only says where.
 //
-// Pad: the D-pad moves a ring over everything on the page and A presses it (Deny first on an
+// Pad: up/down scroll the conversation; left/right move a ring over the buttons around it (the
+// box's, an approval's, a question's) and A presses it (Deny first on an
 // approval; the page reads those itself, main/claudePage.ts); X puts the cursor in its message box
 // with Steam's keyboard up; the right stick scrolls; B back to Home; the touchscreen works it too.
 
@@ -57,7 +58,7 @@ export function ClaudePage({ session, covered, onBack }: Props) {
                 : 'once, with your Claude account; back to Settings after'}
           </span>
         </div>
-        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}>{withGlyphs('[D-pad] move · [A] select')}</div>
+        <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}>{withGlyphs('[D-pad] ↕ scroll · ↔ buttons · [A] select')}</div>
         <div style={{ fontSize: 13, color: C.dim, whiteSpace: 'nowrap' }}><Glyph b="X" /> Type</div>
         <button onClick={onBack} style={{
           padding: '6px 12px', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
