@@ -226,7 +226,7 @@ declare global {
       claudeShown: (shown: boolean) => void;
       claudeScroll: (dy: number) => void;
       claudeBox: () => Promise<boolean>;
-      openKeyboard: () => void;
+      openKeyboard: () => Promise<boolean>;   // true: Steam's keyboard is up over the screen's bottom
       claudeSignedIn: () => Promise<boolean>;
       claudeSignOut: () => Promise<boolean>;
       onClaudeClosed: (cb: () => void) => () => void;
