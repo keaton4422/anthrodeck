@@ -100,11 +100,16 @@ const TO_BOTTOM_JS = `(async () => {
     await new Promise((r) => setTimeout(r, 150));
   }
 })()`;
-// What Claude is doing in a session right now, as its page says it ("Running tests…"), if anything.
+// What Claude is doing in a session right now, from its page's working line ("6m 28s · 5 tokens ·
+// Thinking · running · Working"): the activity first, then for how long and how many tokens.
 const DOING_JS = `(() => {
   const line = document.querySelector('[data-testid="code-working-line"]');
-  const text = line && line.offsetParent ? (line.innerText || '').trim().split('\\n')[0] : '';
-  return text.slice(0, 140);
+  if (!line || !line.offsetParent || line.classList.contains('invisible')) return '';
+  const parts = (line.innerText || '').split('\\n').map((t) => t.trim()).filter((t) => t && t !== '·');
+  const time = parts.find((t) => /^(\\d+h ?)?(\\d+m ?)?\\d+s$|^\\d+[hm]$/.test(t));
+  const tokens = parts.find((t) => /tokens?$/i.test(t));
+  const what = parts.find((t) => t !== time && t !== tokens && !/^(running|working|busy)$/i.test(t));
+  return [what || 'Working', time, tokens].filter(Boolean).join(' · ').slice(0, 140);
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
