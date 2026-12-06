@@ -221,6 +221,8 @@ declare global {
       claudeEnvs: () => Promise<string[]>;
       claudeNewTask: (env: string, bounds: Bounds) => Promise<void>;
       claudeLearn: (sessions: { ref: string; name: string }[]) => void;
+      claudePrewarm: (refs: string[]) => void;           // load these sessions' pages ahead, out of sight
+      claudeDoing: () => Promise<Record<string, string>>; // what Claude is doing in each loaded session
       claudePlace: (bounds: Bounds) => void;
       claudeHide: () => void;
       claudeTypingDone: () => void;
