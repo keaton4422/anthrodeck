@@ -218,7 +218,7 @@ declare global {
       claudeRewind: (anchor: string | null) => void;
       sessionsList: (machine?: Machine) => Promise<PitWall>;
       activityGet: (machine: Machine, cwds: string[]) => Promise<{ projects: ProjectActivity[]; error: string | null }>;
-      rcSessions: () => Promise<{ sessions: RcSession[]; error: string | null }>;
+      rcSessions: () => Promise<{ sessions: RcSession[]; fresh: boolean; error: string | null }>;
       claudeOpen: (ref: string, name: string, bounds: Bounds) => Promise<void>;
       claudeEngineSignIn: (bounds: Bounds) => Promise<void>;
       claudeEnvs: () => Promise<string[]>;
@@ -239,6 +239,8 @@ declare global {
       claudeSignedIn: () => Promise<boolean>;
       claudeSignOut: () => Promise<boolean>;
       onClaudeClosed: (cb: () => void) => () => void;
+      onAlert: (cb: (a: { why: string; ref: string | null }) => void) => () => void;
+      onWake: (cb: () => void) => () => void;
       onRcDone: (cb: (name: string) => void) => () => void;
       sessionsResume: (id: string, cwd: string, settings?: Record<string, unknown>, machine?: Machine) =>
         Promise<{ cwd?: string; history?: RestoredMessage[]; error?: string }>;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
+import { believable, rcNews, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
 
 const LISTING = `Peer sessions (6):
   LED Window camera loader [609e05]  ·  interactive  ·  idle  ·  Claude Desktop session  ·  started 4d ago
@@ -39,5 +39,28 @@ describe('Remote Control sessions on any computer', () => {
 
   it('takes the envelope off a message', () => {
     expect(unwrap('<cross-session-message from="x" name="y">\nhello\n</cross-session-message>')).toBe('hello');
+  });
+});
+
+describe('a listing just after the Deck wakes', () => {
+  it('does not wipe the sessions on one empty answer, but believes it when repeated', () => {
+    expect(believable(0, 5, 1)).toBe(false);
+    expect(believable(0, 5, 3)).toBe(true);
+    expect(believable(2, 5, 0)).toBe(true);
+    expect(believable(0, 0, 1)).toBe(true);
+  });
+});
+
+describe('being called back', () => {
+  const at = (status: string) => parseRcSessions(`  Vendor portal [3c521d]  ·  Remote Control  ·  ${status}\n  Sage import [40d636]  ·  Remote Control  ·  running`);
+  it('tells a session waiting on the pilot from one that works, and lists it first', () => {
+    expect(at('requires_action').map((s) => s.status)).toEqual(['needs', 'busy']);
+  });
+  it('says when one starts waiting or finishes, once, and nothing on the first reading', () => {
+    expect(rcNews(null, at('requires_action'))).toEqual([]);
+    expect(rcNews(at('running'), at('requires_action'))).toEqual([{ ref: '3c521d', why: 'Vendor portal needs you' }]);
+    expect(rcNews(at('requires_action'), at('requires_action'))).toEqual([]);
+    expect(rcNews(at('running'), at('idle'))).toEqual([{ ref: '3c521d', why: 'Vendor portal finished' }]);
+    expect(rcNews(at('running'), at('offline'))).toEqual([]);
   });
 });

@@ -122,6 +122,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sessionsList: (machine?: Machine) => ipcRenderer.invoke('sessions:list', machine ?? 'local'),
   activityGet: (machine: Machine, cwds: string[]) => ipcRenderer.invoke('activity:get', machine, cwds),
   rcSessions: () => ipcRenderer.invoke('rc:sessions'),
+  onAlert: (cb: (a: { why: string; ref: string | null }) => void) => {
+    const h = (_: unknown, a: { why: string; ref: string | null }) => cb(a);
+    ipcRenderer.on('app:alert', h);
+    return () => { ipcRenderer.removeListener('app:alert', h); };
+  },
+  onWake: (cb: () => void) => {
+    const h = () => cb();
+    ipcRenderer.on('app:wake', h);
+    return () => { ipcRenderer.removeListener('app:wake', h); };
+  },
   onRcDone: (cb: (name: string) => void) => {
     const h = (_: unknown, name: string) => cb(name);
     ipcRenderer.on('rc:done', h);

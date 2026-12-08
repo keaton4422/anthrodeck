@@ -1,4 +1,4 @@
-// Pings while a Steam game is on screen (main/beside.ts): a chime, and a line saying why, when a
+// Pings, in AnthroDeck or while a Steam game is on screen (main/beside.ts): a chime, and a line saying why, when a
 // session starts waiting on the pilot or finishes its turn. From the main process, so it doesn't
 // depend on the hidden window's renderer: the sound plays through PipeWire (pw-play).
 
@@ -34,6 +34,24 @@ const NOTES: Record<PingKind, { notes: [number, number][]; gain: number }> = {
 
 export function pingKind(why: string): PingKind {
   return / needs you$/.test(why) ? 'ask' : 'done';
+}
+
+// The same news can come twice (the AnthroDeck plugin and Remote Control's list both tell it), and
+// several at once need only one chime: the first, which is the most pressing.
+const SAME_MS = 60_000;
+const CHIME_MS = 2000;
+export class PingGate {
+  private told = new Map<string, number>();
+  private chimed = -Infinity;
+  pass(why: string, now: number): { tell: boolean; chime: boolean } {
+    const last = this.told.get(why);
+    if (last !== undefined && now - last < SAME_MS) return { tell: false, chime: false };
+    for (const [k, at] of this.told) if (now - at >= SAME_MS) this.told.delete(k);
+    this.told.set(why, now);
+    const chime = now - this.chimed >= CHIME_MS;
+    if (chime) this.chimed = now;
+    return { tell: true, chime };
+  }
 }
 
 // Written once per kind as a WAV.

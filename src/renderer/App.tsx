@@ -404,6 +404,22 @@ export default function App() {
     });
   }, [beside, isStreaming, showToast]);
 
+  // A session calling: in the bottom bar for a while, one after another; a tap goes to it.
+  const [alerts, setAlerts] = useState<{ why: string; ref: string | null }[]>([]);
+  useEffect(() => window.electronAPI.onAlert((a) => setAlerts((q) => [...q.filter((x) => x.why !== a.why), a].slice(-5))), []);
+  const alert = alerts[0];
+  useEffect(() => {
+    if (!alert) return undefined;
+    const t = window.setTimeout(() => setAlerts((q) => q.slice(1)), 8000);
+    return () => window.clearTimeout(t);
+  }, [alert]);
+  const openAlert = useCallback(() => {
+    setAlerts((q) => q.slice(1));
+    setShowSettings(false); setCockpitOpen(false); setLiveOpen(null);
+    if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished)$/, ''), status: 'idle' });
+    else { setRcOpen(null); setShowHome(true); }
+  }, [alert]);
+
   // While a Steam game is on screen the main process chimes (main/pings.ts); back here, say why.
   const missed = useRef<string[]>([]);
   useEffect(() => window.electronAPI.onSteamPing((why) => { missed.current = [...missed.current, why]; }), []);
@@ -1120,7 +1136,8 @@ export default function App() {
         }}
         onSettings={() => setShowSettings((s) => !s)}
         onCockpit={() => setCockpitOpen((s) => !s)}
-        onHome={() => { setShowSettings(false); setShowHome(true); }}
+        onHome={() => { setShowSettings(false); setRcOpen(null); setLiveOpen(null); setShowHome(true); }}
+        alert={alert ? { why: alert.why, onOpen: openAlert } : null}
       />
 
       {/* ask_user modal — Claude paused to ask the pilot a question */}

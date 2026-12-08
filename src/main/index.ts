@@ -9,7 +9,7 @@ import Store from 'electron-store';
 import { autoUpdater } from 'electron-updater';
 import Anthropic from '@anthropic-ai/sdk';
 import { liveEvents, registerEngineIpc } from './engine/bridge';
-import { chime, news, pingKind, type Heard } from './pings';
+import { chime, news, pingKind, type Heard, PingGate } from './pings';
 import type { LiveStatus } from '../renderer/types';
 import { ancestors, canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
 import { readBattery } from './battery';
@@ -171,20 +171,24 @@ function createWindow() {
 const beside = canBeside() ? new Beside(process.env.SteamAppId!, realDeps()) : null;
 beside?.on('state', (st) => mainWindow?.webContents.send('steam:state', st));
 beside?.start();
-// While a Steam game is on screen: a chime, and the reason as a toast for when AnthroDeck is back.
+// A session needs the pilot, or finished: a chime, and the reason in the bottom bar; while a Steam
+// game is on screen, the chime, and the reason once AnthroDeck is back.
+const gate = new PingGate();
+function tellPilot(why: string, ref?: string): void {
+  const here = !beside || beside.state().shown;
+  if (here && ref && claudePage?.onScreen() === ref) return;   // they're looking at it
+  const g = gate.pass(why, Date.now());
+  if (g.chime && (!here || store.get('sound', true) !== false)) chime(pingKind(why));
+  if (g.tell) mainWindow?.webContents.send(here ? 'app:alert' : 'steam:ping', here ? { why, ref: ref ?? null } : why);
+}
 let heard: Heard | null = null;
 // The same for prompts and finished turns arriving over Remote Control (main/remoteAsks.ts).
-liveEvents.on('ping', (why: string) => {
-  if (beside && !beside.state().shown) { chime(pingKind(why)); mainWindow?.webContents.send('steam:ping', why); }
-});
+liveEvents.on('ping', tellPilot);
 liveEvents.on('state', (st: LiveStatus) => {
   if (!st?.state) return;
   const n = news(heard, st.state);
   heard = n.heard;
-  if (n.ping && beside && !beside.state().shown) {
-    chime(pingKind(n.ping));
-    mainWindow?.webContents.send('steam:ping', n.ping);
-  }
+  if (n.ping) tellPilot(n.ping);
 });
 const canPlaySteam = () => !!beside || canHandoff().ok;
 ipcMain.handle('steam:list', () => ({ games: canPlaySteam() ? listSteamGames() : [], canPlay: canPlaySteam(), beside: !!beside }));
