@@ -1,0 +1,57 @@
+// A session's claude.ai page dressed as one of AnthroDeck's own screens: the same background, type and
+// message cards as the Deck's own chat (MessageBubble.tsx), without the website round it. Looks only:
+// nothing is taken out of the page, so its buttons, approvals and questions work as they do there. It
+// goes by claude.ai's own names for its parts; one that's renamed goes back to claude.ai's look.
+
+const S = 'html.ad-skin';
+
+export const SKIN_CSS = `
+  /* claude.ai's own theme colours, set to the Deck's: its blue becomes clay. */
+  ${S}, ${S} body, ${S} .cds-root, ${S} .epitaxy-root {
+    --cds-page-bg: #141413 !important; --cds-surface-1: #141413 !important; --epitaxy-transcript-surface: #141413 !important;
+    --cds-surface-0: #0d0d0c !important; --cds-surface-2: #1b1a18 !important; --cds-surface-3: #1f1d1b !important; --cds-surface-panel: #1b1a18 !important;
+    --cds-surface-popover: #211f1c !important; --cds-bg-user-message: #2b1e17 !important;
+    --cds-bg-accent: rgba(217,119,87,0.16) !important; --cds-bg-accent-muted: rgba(217,119,87,0.12) !important; --cds-bg-accent-layer: rgba(217,119,87,0.08) !important;
+    --cds-role-accent-300: #E8926E !important; --cds-role-accent-400: #E08562 !important; --cds-role-accent-450: #D97757 !important; --cds-role-accent-fill: #D97757 !important; --cds-role-accent-fill-hover: #E08562 !important;
+    --cds-fill-accent: #D97757 !important; --cds-fill-accent-hover: #E08562 !important; --cds-text-accent: #E8926E !important; --cds-border-accent: rgba(217,119,87,0.35) !important;
+  }
+  ${S}, ${S} body, ${S} main, ${S} .tiles-shell, ${S} [class*="group/approval-dock"], ${S} .epitaxy-prompt { background-color: #141413 !important; }
+  ${S} body, ${S} body *:not(pre, pre *, code, code *, kbd, svg, svg *, [class*="font-mono"], [class*="font-mono"] *) {
+    font-family: 'Segoe UI', Ubuntu, 'Noto Sans', system-ui, sans-serif !important;
+  }
+  ${S} ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ${S} ::-webkit-scrollbar-button { display: none; }
+  ${S} ::-webkit-scrollbar-thumb { background: #3a3835; border-radius: 3px; }
+  ${S} ::-webkit-scrollbar-track { background: transparent; }
+
+  /* The website's header: the bottom bar has the name and the buttons. At no height rather than gone,
+     since AnthroDeck reads its sidebar button (TIDY_JS). */
+  ${S} .epitaxy-titlebar { height: 0 !important; min-height: 0 !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+
+  ${S} button[aria-label="Show sidebar"], ${S} [data-testid="sidebar-compact-trigger"], ${S} [data-testid="jump-to-latest"] { opacity: 0 !important; pointer-events: none !important; }
+
+  ${S} [data-testid="assistant-message"] :not(pre) > code { background: #242424 !important; border: 1px solid #3A3A3A !important; border-radius: 3px; color: #E8926E !important; }
+  /* Copy, share and the like under each message are for a mouse. */
+  ${S} [data-testid="message-actions"], ${S} [data-testid="user-message-actions"] { display: none !important; }
+
+  /* The message box, in the Deck's words: L2 talks, so its own plus and microphone go. */
+  ${S} .epitaxy-prompt button[aria-label="Add"], ${S} .epitaxy-prompt button[aria-label="Press and hold to record"] { visibility: hidden !important; }
+  ${S} .epitaxy-prompt .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
+  ${S} [data-composer-placeholder] > * { display: none !important; }
+  ${S} [data-composer-placeholder] { font-size: 0 !important; }
+  ${S} [data-composer-placeholder]::before { content: 'Hold L2 to Talk, or Press X to Type'; font-size: 15px; line-height: 20px; color: #7d7872; }
+  ${S} [data-testid="epitaxy-cds-model-selector"], ${S} [data-testid="epitaxy-cds-model-selector"] ~ *, ${S} .epitaxy-prompt [class*="auto-cols"] { opacity: 0.72; }
+
+  ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }
+  ${S} [data-testid="code-working-line"] { color: #52A77C !important; }
+`;
+
+// Dressed only while it's on a session: signing in and claude.ai's own lists keep their look.
+export const SKIN_JS = `(() => {
+  if (window.__adSkin) return;
+  window.__adSkin = true;
+  const dress = () => document.documentElement.classList.toggle('ad-skin', /\\/code\\/session_/.test(location.pathname));
+  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  setInterval(dress, 500);
+  dress();
+})()`;
