@@ -36,7 +36,7 @@ import { LiveLink, setupRelay, WATCH_PY, type LiveLinkStatus } from '../live';
 import { DeckRc, linkSpawner, setupHub, stopHub, type HubResult, type LinkSpawner } from '../rclink';
 import { reconnectHeld } from '../held';
 import { ACTIVITY_PY, toActivity, type RawActivity } from '../activity';
-import { believable, rcNews, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
+import { believable, reachable, rcNews, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
 import { RemoteAsks } from '../remoteAsks';
 
 interface Pending<T> { resolve: (v: T) => void; fallback: T }
@@ -44,7 +44,7 @@ interface Pending<T> { resolve: (v: T) => void; fallback: T }
 // The other computer's sessions as they change, for the main process too (main/pings.ts).
 export const liveEvents = new EventEmitter();
 
-export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow | null): { shutdown(): void; reconnect(): void } {
+export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow | null): { shutdown(): void; reconnect(sleptMs?: number): void } {
   let session: EngineSession | null = null;
   let turnText = '';
 
@@ -136,7 +136,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
   }
   // Every Remote Control session on the account, on any computer (main/rcSessions.ts).
   let rcKnown: RcSession[] = [];
-  let rcEmpty = 0;             // listings in a row with no sessions
+  let rcQuietAt: number | null = null;   // since when listings have had nobody in them (from the last wake)
   const rcChats = new RcChats(() => {});
   // What each Remote Control session last said at the end of a turn (from the plugin), for Home.
   const rcSaid = new Map<string, string>();
@@ -163,8 +163,8 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       const listing = await link.peers();
       if (listing === null) return { sessions: rcKnown, fresh: false, error: 'Remote Control didn\'t answer.' };
       const found = parseRcSessions(listing);
-      rcEmpty = found.length ? 0 : rcEmpty + 1;
-      const fresh = believable(found.length, rcKnown.length, rcEmpty);
+      rcQuietAt = reachable(found) ? null : rcQuietAt ?? Date.now();
+      const fresh = believable(found, rcQuietAt === null ? 0 : Date.now() - rcQuietAt);
       if (fresh) {
         rcKnown = found;
         for (const n of rcNews(rcHeard, found)) liveEvents.emit('ping', n.why, n.ref);
@@ -529,12 +529,13 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
 
   return {
     // The Deck woke up or came back online: every link to the other computer reconnects now.
-    reconnect() {
+    reconnect(sleptMs = 0) {
+      rcQuietAt = null;
       spawner?.preferSsh();
       live?.reconnectNow();
       reconnectHeld();
       checkLinkAfterWake();
-      send('app:wake');   // Home reads the sessions again now, not at its next turn
+      send('app:wake', sleptMs);   // Home reads the sessions again now, not at its next turn
     },
     shutdown() {
       if (wakeCheck) clearTimeout(wakeCheck);

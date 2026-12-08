@@ -51,11 +51,13 @@ export function stillDone(done: Set<string>, before: RcSession[] | null, now: Rc
   return new Set(now.filter((s) => s.status === 'idle' && (done.has(s.ref) || was.get(s.ref) === 'busy')).map((s) => s.ref));
 }
 
-// Whether a listing can be taken at its word. Just after the Deck wakes, or before the network is
-// back, Claude Code can answer with no sessions at all; that only counts once it keeps saying so.
-export const EMPTY_BEFORE_BELIEVED = 3;
-export function believable(found: number, known: number, emptyInARow: number): boolean {
-  return found > 0 || known === 0 || emptyInARow >= EMPTY_BEFORE_BELIEVED;
+// Whether a listing can be taken at its word. Just after the Deck wakes or starts, Claude Code can
+// answer several times over with no sessions, or with every one offline, before it has reached
+// Remote Control again. That only counts once it has gone on this long (`quietMs`).
+export const QUIET_BELIEVED_MS = 45_000;
+export const reachable = (list: RcSession[]): number => list.filter((s) => s.status !== 'offline').length;
+export function believable(found: RcSession[], quietMs: number): boolean {
+  return reachable(found) > 0 || quietMs >= QUIET_BELIEVED_MS;
 }
 
 // A cross-session message's own text, without Claude Code's envelope around it.

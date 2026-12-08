@@ -505,7 +505,17 @@ ipcMain.handle('shell:run', async (_, { code, language }: { code: string; langua
 // Claude Code (through the Agent SDK) is the engine; see engine/bridge.ts for the channels.
 const engine = registerEngineIpc(store, () => mainWindow);
 // The network came back (the renderer sees it first): same as waking.
-ipcMain.on('net:online', () => engine.reconnect());
+// Awake after a sleep or back online. How long it slept comes from a clock that ticks every second:
+// a gap in it is a sleep, whether or not the system says so, and whichever notices first.
+const SLEPT_MS = 60_000;
+let ticked = Date.now();
+function woke(): void {
+  const gap = Date.now() - ticked;
+  ticked = Date.now();
+  engine.reconnect(gap >= SLEPT_MS ? gap : 0);
+}
+setInterval(() => { if (Date.now() - ticked >= SLEPT_MS) woke(); else ticked = Date.now(); }, 1000).unref();
+ipcMain.on('net:online', woke);
 
 // ─── Preview / LAN sharing IPC ────────────────────────────────────────────────
 ipcMain.handle('preview:start', async (_, opts: { port?: number; https?: boolean; devPort?: number | null }) => {
@@ -708,8 +718,8 @@ if (process.argv.includes('--version') || process.argv.includes('-v')) {
     setupAutoUpdater();
     // Waking the Deck (the power button is a console's pause): reconnect to the other computer
     // straight away instead of waiting for SSH to notice the old connection died.
-    powerMonitor.on('resume', () => engine.reconnect());
-    powerMonitor.on('unlock-screen', () => engine.reconnect());
+    powerMonitor.on('resume', woke);
+    powerMonitor.on('unlock-screen', woke);
   });
 }
 

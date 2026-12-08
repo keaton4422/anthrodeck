@@ -43,11 +43,13 @@ describe('Remote Control sessions on any computer', () => {
 });
 
 describe('a listing just after the Deck wakes', () => {
-  it('does not wipe the sessions on one empty answer, but believes it when repeated', () => {
-    expect(believable(0, 5, 1)).toBe(false);
-    expect(believable(0, 5, 3)).toBe(true);
-    expect(believable(2, 5, 0)).toBe(true);
-    expect(believable(0, 0, 1)).toBe(true);
+  const one = (status: string) => parseRcSessions(`  Vendor portal [3c521d]  ·  Remote Control  ·  ${status}`);
+  it('does not empty Home on answers with nobody in them, however many, until it has gone on a while', () => {
+    expect(believable([], 0)).toBe(false);
+    expect(believable([], 20_000)).toBe(false);
+    expect(believable(one('offline'), 20_000)).toBe(false);
+    expect(believable(one('offline'), 45_000)).toBe(true);
+    expect(believable(one('idle'), 0)).toBe(true);
   });
 });
 

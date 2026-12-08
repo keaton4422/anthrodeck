@@ -243,7 +243,7 @@ declare global {
       onClaudeClosed: (cb: () => void) => () => void;
       onAlert: (cb: (a: { why: string; ref: string | null }) => void) => () => void;
       onWaiting: (cb: (w: { needs: number; done: number }) => void) => () => void;
-      onWake: (cb: () => void) => () => void;
+      onWake: (cb: (sleptMs: number) => void) => () => void;
       onRcDone: (cb: (name: string) => void) => () => void;
       sessionsResume: (id: string, cwd: string, settings?: Record<string, unknown>, machine?: Machine) =>
         Promise<{ cwd?: string; history?: RestoredMessage[]; error?: string }>;
