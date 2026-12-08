@@ -1,9 +1,9 @@
-// The start-up's clock (components/MechBoot.tsx). It's tied to the real wait: power climbs quickly, then ever
+// The start-up's clock (components/StartUp.tsx). It's tied to the real wait: power climbs quickly, then ever
 // slower toward HOLD while the sessions are still coming in, and only reaches full once they have.
 export const LEAST_MS = 3800;      // long enough to see it through when everything answers at once
 export const MOST_MS = 30_000;     // then in anyway: Home shows the last known sessions and says so
 export const FULL_MS = 700;        // from wherever it is to full power
-export const LAUNCH_MS = 900;      // into the cockpit
+export const LAUNCH_MS = 1500;     // out of the bay, and into the main display
 const HOLD = 0.9;
 const RISE_MS = 4200;
 
@@ -20,13 +20,21 @@ export function bootState(t: number, readyAt: number | null): BootState {
   return { power, launch, done: launch >= 1 };
 }
 
-// The mech's parts from the ground up, and the power each comes on at.
-export const PARTS = [
-  ['feet', 0.06], ['shins', 0.16], ['thighs', 0.27], ['hips', 0.36], ['core', 0.45], ['torso', 0.53],
-  ['shoulders', 0.62], ['arms', 0.7], ['hands', 0.77], ['head', 0.83], ['eye', 0.97],
-] as const;
-export type Part = (typeof PARTS)[number][0];
-export const litParts = (power: number): Part[] => PARTS.filter(([, at]) => power >= at).map(([p]) => p);
+// What comes on in the cockpit, and the power it comes on at: the overhead switches one by one, the
+// three displays, the projection on the windshield, and last the light for launch.
+export const SWITCHES = 12;
+export const switchesOn = (power: number): number => Math.max(0, Math.min(SWITCHES, Math.floor((power - 0.03) / 0.062)));
+export const SYSTEMS = { left: 0.14, centre: 0.24, right: 0.38, hud: 0.55, clear: 0.97 } as const;
+export type System = keyof typeof SYSTEMS;
+export const isOn = (s: System, power: number): boolean => power >= SYSTEMS[s];
+
+// Eyes opening on the cockpit: a first look, a blink, then awake. 0 shut, 1 open.
+export function eyes(t: number): number {
+  const ease = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+  if (t < 620) return ease((t - 120) / 500) * 0.55;
+  if (t < 820) return 0.55 - ease((t - 620) / 200) * 0.45;
+  return 0.1 + ease((t - 820) / 520) * 0.9;
+}
 
 // "11h 52m", "2 days": how long the pilot was away.
 export function away(ms: number): string {

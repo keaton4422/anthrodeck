@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import type { LiveSession, Machine, PitWall, ProjectTile, RcSession, RemoteTarget, SessionCard } from '../types';
+import type { LiveSession, Machine, PitWall, ProjectTile, RcSession, RemoteTarget, SessionCard, SessionLook } from '../types';
 import { timeAgo } from '../lib/timeAgo';
 import { buildQueue, type QueueEntry } from '../lib/queue';
 import { useLive } from '../hooks/useLive';
@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
 import { BarHint } from './StatusBar';
 import { C, folderName, liveSource } from '../lib/ui';
-import { HomeBriefing, BRIEF_COLS, type Objective } from './HomeBriefing';
+import { HomeBriefing, type Objective } from './HomeBriefing';
+import { moveBrief } from '../lib/briefing';
 import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
 import { keepSessions, lastSessions } from '../lib/lastSessions';
 
@@ -42,6 +43,9 @@ const LANES = [
   { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
   { key: 'done', title: 'Finished · Needs You', color: C.clay, empty: 'Nothing waiting on you.' },
 ] as const;
+// What A does on the briefing, by what the session is up to.
+const VERB = { needs: 'Answer', working: 'Watch', turn: 'Review', idle: 'Start Up', here: 'Open' } as const;
+
 // Finished, and the pilot's turn: seen finishing, or its reply came through the plugin.
 const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s.said);
 function laneOf(item: Item): number {
@@ -89,8 +93,9 @@ const OTHER_FRESH_MS = 60_000;
 let rcCache: RcSession[] = lastSessions();
 let rcFresh = false;         // read since launch, or since the Deck last woke
 let envCache: string[] = [];
-// What Claude is doing in each session whose page is loaded (main/claudePage.ts), by ref.
-let doingCache: Record<string, string> = {};
+// How each session whose page is loaded is going (main/sessionLook.ts), by ref; and the last look at
+// the ones whose page has been closed since.
+let looksCache: Record<string, SessionLook> = {};
 const RC_EVERY_MS = 30_000;
 const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 
@@ -143,14 +148,15 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   const [rcList, setRcList] = useState<RcSession[]>(rcCache);
   const [catching, setCatching] = useState(!rcFresh);
   useEffect(() => { onRoster?.(rcList, !catching); }, [rcList, catching, onRoster]);
-  const [doing, setDoing] = useState<Record<string, string>>(doingCache);
+  const [looks, setLooks] = useState<Record<string, SessionLook>>(looksCache);
+  const readLooks = useCallback(() => window.electronAPI.claudeLooks().then((d) => { looksCache = { ...looksCache, ...d }; setLooks(looksCache); }).catch(() => {}), []);
+  const peek = useRef<string | null>(null);   // the one the briefing is showing
+  const wantNext = useRef<string[]>([]);      // the sessions likeliest opened next
   // What they're doing changes faster than the list: read it from the loaded pages every few seconds.
   useEffect(() => {
-    const id = window.setInterval(() => {
-      void window.electronAPI.claudeDoing().then((d) => { doingCache = d; setDoing(d); }).catch(() => {});
-    }, 6000);
+    const id = window.setInterval(() => void readLooks(), 4000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [readLooks]);
   useEffect(() => {
     let on = true;
     const get = () => window.electronAPI.rcSessions().then((r) => {
@@ -161,8 +167,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       observe(r.sessions);
       // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
       const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter(theirTurn), ...r.sessions.filter((x) => x.status === 'busy')];
-      window.electronAPI.claudePrewarm(next.map((x) => x.ref));
-      void window.electronAPI.claudeDoing().then((d) => { if (on) { doingCache = d; setDoing(d); } }).catch(() => {});
+      wantNext.current = next.map((x) => x.ref);
+      window.electronAPI.claudePrewarm([...(peek.current ? [peek.current] : []), ...wantNext.current]);
+      void readLooks();
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
     });
     // Just launched or woken: ask again every couple of seconds until there's a real answer.
@@ -258,8 +265,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
 
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'briefing' ? 'briefing' : 'board'));
   useEffect(() => { localStorage.setItem(VIEW_KEY, view); }, [view]);
-  const stateRef = useRef({ sel, pick, starting, left, right, drilled, view, lanes });
-  stateRef.current = { sel, pick, starting, left, right, drilled, view, lanes };
+  const stateRef = useRef({ sel, pick, starting, left, right, drilled, view, lanes, active: 0 });
+  stateRef.current = { sel, pick, starting, left, right, drilled, view, lanes, active: left.filter((x) => !(x.kind === 'rc' && x.session.status !== 'busy' && x.session.status !== 'needs' && !theirTurn(x.session))).length };
 
   // One set of moves for the pad (through the HomeNav handle) and the keyboard.
   const nav = useMemo<HomeNav>(() => ({
@@ -272,9 +279,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
         return;
       }
       if (st.view === 'briefing') {
-        // The instrument panel's grid: left/right within a row, up/down a row.
-        const i = st.sel + dx + dy * BRIEF_COLS;
-        if (i >= 0 && i < st.left.length && (dx === 0 || Math.floor(i / BRIEF_COLS) === Math.floor(st.sel / BRIEF_COLS))) setSel(i);
+        setSel(moveBrief(st.sel, dx, dy, st.active, st.left.length));
         return;
       }
       // The Kanban: up/down within a lane, left/right to the next lane with cards, at the same height.
@@ -320,6 +325,26 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     return () => window.removeEventListener('keydown', onKey);
   }, [nav]);
 
+  // Sessions change place as they start and finish: the cursor stays with the one it's on.
+  const keyOf = (item: Item | undefined) => (item?.kind === 'rc' ? item.session.ref : item?.kind === 'live' ? item.entry.session.sessionId : item?.kind ?? '');
+  const onKey = useRef('');
+  const lastLeft = useRef(left);
+  useEffect(() => {
+    if (lastLeft.current !== left) {
+      lastLeft.current = left;
+      const at = left.findIndex((x) => keyOf(x) === onKey.current);
+      if (at >= 0 && at !== sel) { setSel(at); return; }
+    }
+    onKey.current = keyOf(left[sel]);
+  }, [left, sel]);
+  // Resting on a session loads its page, so the briefing can say how it's going (and it opens at once).
+  const peekRef = view === 'briefing' && left[sel]?.kind === 'rc' ? (left[sel] as { session: RcSession }).session.ref : null;
+  useEffect(() => {
+    peek.current = peekRef;
+    if (!peekRef) return undefined;
+    const id = window.setTimeout(() => window.electronAPI.claudePrewarm([peekRef, ...wantNext.current]), 900);
+    return () => window.clearTimeout(id);
+  }, [peekRef]);
   // The board shrank (a session ended): keep the cursor on it.
   useEffect(() => { if (sel >= left.length) setSel(Math.max(0, left.length - 1)); }, [sel, left.length]);
   // The same sessions, as the briefing tells them.
@@ -328,7 +353,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -336,7 +361,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       return [{ key: `live-${l.sessionId}`, name: l.name || folderName(l.cwd), op: item.group, line: line ?? null, meta: `${folderName(l.cwd)} · ${timeAgo(l.updatedAt)}` }];
     }
     return [];
-  }), [left, current, doing]);
+  }), [left, current, looks]);
+  const active = objectives.filter((o) => o.op !== 'idle').length;
   const needs = queue.needs.length + rc.needs.length;
   const working = queue.working.length + rc.busy.length;
   const turns = queue.turn.length + rc.idle.filter(theirTurn).length;
@@ -375,8 +401,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                     })()}
                   </Kicker>
                   <Title>{item.session.name}</Title>
-                  {busy && doing[item.session.ref]
-                    ? <div style={{ fontSize: 15, color: C.green, marginTop: 4, fontFamily: 'JetBrains Mono, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>› {doing[item.session.ref]}</div>
+                  {busy && looks[item.session.ref]?.doing
+                    ? <div style={{ fontSize: 15, color: C.green, marginTop: 4, fontFamily: 'JetBrains Mono, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>› {looks[item.session.ref].doing}</div>
                     : item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
                 </Row>
               );
@@ -449,6 +475,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       )) : (
         <HomeBriefing
           objectives={objectives}
+          active={active}
           sel={starting ? null : sel}
           onPick={(i) => { setSel(i); activate(left[i]); }}
           calm={catching ? <>Catching up with your sessions…</> : <>A clear runway. Press <Glyph b="Y" /> to start something new.</>}
@@ -542,7 +569,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <BarHint b="B" label={shownProject ? 'All Projects' : 'Close'} onPress={() => nav.back()} />
           {remote && !shownProject && <BarHint label={`◀ ▶ ${machine === 'local' ? `Projects on ${remote.label}` : 'Projects on This Deck'}`} />}
         </> : <>
-          <BarHint b="A" label="Open" onPress={() => nav.activate()} />
+          <BarHint b="A" label={view === 'briefing' ? VERB[objectives[sel]?.op ?? 'here'] : 'Open'} onPress={() => nav.activate()} />
           <BarHint b="Y" label="New Session" onPress={() => nav.newSession()} />
           {current && <BarHint b="B" label="Back to Session" onPress={onContinue} />}
           <BarHint b="X" label="Games" onPress={onGames} />
