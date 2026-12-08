@@ -86,6 +86,21 @@ const TIDY_JS = `(() => {
   if (rail && rail.getAttribute('aria-pressed') === 'true') rail.click();
   return !!label('Show sidebar');
 })()`;
+// Starting claude.ai takes the Deck 7 to 10 seconds; going from one session to another in a claude.ai
+// already running, about one. So a page goes to another session by claude.ai's own router, which
+// follows the address, and only starts over if it can't. The old session's messages are marked: they
+// can be on the page a moment longer, and aren't the new one's. (claude.ai keeps unsent words with
+// their own session.)
+const MESSAGES = '[data-testid="user-message"], [data-testid="assistant-message"]';
+export const routeJs = (path: string) => `(() => {
+  if (location.hostname !== 'claude.ai' || !/^\\/code(\\/|$)/.test(location.pathname)) return false;
+  if (![...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.isConnected)) return false;
+  if (location.pathname === ${JSON.stringify(path)}) return false;   // nothing would tell us it arrived
+  document.querySelectorAll('${MESSAGES}').forEach((e) => { e.__adOld = true; });
+  history.pushState({}, '', ${JSON.stringify(path)});
+  dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+  return true;
+})()`;
 // Where a session's page is: its message box up, placeholders still drawn, how many messages are
 // in, and how tall its transcript is.
 const SETTLED_JS = `(() => {
@@ -95,8 +110,8 @@ const SETTLED_JS = `(() => {
   const rows = document.querySelector('[data-testid="transcript-rows"]');
   return {
     box: any('textarea, [contenteditable="true"]'),
-    ghost: any('[class*="h-[1em]"][class*="bg-fill-gh"], [class*="skeleton"], [data-testid="pending-nav-scrim"], [data-testid="pending-nav-frame"]'),
-    msgs: document.querySelectorAll('[data-testid="user-message"], [data-testid="assistant-message"]').length,
+    ghost: any('[class*="h-[1em]"][class*="bg-fill-gh"], [class*="skeleton"], [data-testid="pending-nav-scrim"]'),
+    msgs: [...document.querySelectorAll('${MESSAGES}')].filter((e) => !e.__adOld).length,
     height: (rows || scroller || document.body).scrollHeight,
   };
 })()`;
@@ -106,8 +121,12 @@ export interface PageLook { box: boolean; ghost: boolean; msgs: number; height: 
 // the Deck, 3 s against 10), so the box alone isn't enough: it takes messages that have stopped
 // moving. One that keeps moving is being written to, and a session can have no messages yet.
 const STILL = 3;
+const LOOK_EVERY_MS = 200;
+const LOOK_EVERY_QUICK_MS = 100;  // in a claude.ai already running, a conversation comes in at once
+const ROUTE_MS = 1500;            // a running page answers at once; one that doesn't starts over
+const ROUTED_MS = 5000;           // nothing of the new session by then: start over
 const MOVING_MS = 2500;
-const EMPTY_MS = 6000;
+const EMPTY_MS = 12_000;          // a slow start can have its box up this long before the messages
 export class Settling {
   private firstAt: number | null = null;
   private emptyAt: number | null = null;
@@ -161,7 +180,8 @@ const DOING_JS = `(() => {
 const LOOK_JS = `(() => {
   const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const root = document.querySelector('[data-testid="transcript-rows"]');
-  const all = root ? [...root.querySelectorAll('[data-testid="user-message"], [data-testid="assistant-message"]')] : [];
+  const all = root ? [...root.querySelectorAll('${MESSAGES}')] : [];
+  if (all.some((e) => e.__adOld)) return null;   // still the last session's
   const at = all.findLastIndex((e) => e.dataset.testid === 'user-message');
   const off = (e) => !!e.closest('.sr-only, [aria-hidden="true"], button, pre, table, figure');
   const user = at >= 0 ? all[at] : null;
@@ -421,6 +441,8 @@ function watchPad(wc: WebContents, onPress: (p: PadPress) => void): void {
 }
 const PAD_WORLD = 1077;
 const ARROWS: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+// The session links already in a page, without opening its sidebar.
+const LINKS_HERE_JS = `[...document.querySelectorAll('a[href*="/code/session_"]')].map((a) => ({ href: a.href, text: a.innerText || a.textContent || '' }))`;
 // Session pages kept alive in the background besides the one open (each a full claude.ai page).
 const PARKED_MAX = 4;
 // Of those, how many Home may load ahead for the sessions most likely opened next.
@@ -434,6 +456,12 @@ export const KEYBOARD_SHARE = 0.44;
 export function aboveKeyboard(bounds: Rectangle, winHeight: number, share = KEYBOARD_SHARE): Rectangle {
   const top = Math.round(winHeight * (1 - share));
   return { ...bounds, height: Math.max(160, Math.min(bounds.height, top - bounds.y)) };
+}
+
+// Which kept page (oldest first) to take to another session: the oldest nobody is about to open, else
+// (for a session being opened now) the oldest.
+export function spare(parked: string[], wanted: string[], opening: boolean): string | null {
+  return parked.find((r) => !wanted.includes(r)) ?? (opening ? parked[0] : undefined) ?? null;
 }
 
 // A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
@@ -485,6 +513,10 @@ export class ClaudePage {
   // (most recent last): going back to one shows it at once, already up to date.
   private viewRef: string | null = null;
   private warming = false;
+  private loading: { ref: string; view: WebContentsView } | null = null;   // being loaded ahead now
+  private settled = new WeakSet<WebContents>();   // pages whose conversation is in
+  private going = new WeakMap<WebContents, string>();   // the address each page was last sent to
+  private quick = new WeakSet<WebContents>();     // pages that got to their session without starting over
   private wanted: string[] = [];
   private parked = new Map<string, WebContentsView>();
   private space: Rectangle | null = null;
@@ -579,7 +611,17 @@ export class ClaudePage {
   // interface leaves room for it.
   open(ref: string, name: string, space: Rectangle): void {
     const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
+    // Being loaded ahead: that page, as far as it's got. Another one being loaded would only slow this
+    // one down: it's dropped, or used for this if there's no other page to use.
+    const loading = this.loading;
+    this.loading = null;
+    const ahead = loading && !loading.view.webContents.isDestroyed() ? loading : null;
+    if (ahead && ahead.ref === ref && !again && !this.parked.has(ref)) this.parked.set(ref, ahead.view);
     const cached = again ?? (ref ? this.parked.get(ref) : undefined);
+    if (ahead && ahead.view !== cached) {
+      if (ref && !cached && !this.parked.size && !this.viewRef) this.parked.set(ahead.ref, ahead.view);
+      else this.discard(ahead.view);
+    }
     if (cached && !cached.webContents.isDestroyed()) {
       this.parked.delete(ref);
       if (!again) { this.park(); this.view = cached; }
@@ -587,22 +629,72 @@ export class ClaudePage {
       this.target = { ref, name, found: true };
       const wc = this.show(space, true).webContents;
       const finding = this.finding;
+      if (!this.settled.has(wc)) {   // still loading: the rest of the way, not from the start
+        const stage = (n: number) => { if (finding === this.finding && !this.ready && this.leaving !== finding) this.deps.onStage?.(n); };
+        void Promise.all([this.tidy(wc), this.settle(wc, stage)]).then(() => { if (finding === this.finding) this.reveal(); });
+        return;
+      }
       void Promise.all([
         Promise.race([wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]),
         new Promise((r) => setTimeout(r, SWITCH_MS)),
       ]).then(() => { if (finding === this.finding) this.reveal(); });
       return;
     }
-    if (this.viewRef !== ref) this.park();
+    if (this.viewRef !== ref) this.park(false);
+    const known = ref ? this.deps.remembered()[ref] : undefined;
+    if (ref && !this.view) this.view = this.take(true);
+    this.evict();
     const view = this.show(space, !!ref);
     this.viewRef = ref || null;
-    const known = ref ? this.deps.remembered()[ref] : undefined;
     this.target = ref ? { ref, name, found: !!known } : null;
-    // Loading it fires `arrived`, which goes on from there.
+    // Going there fires `arrived`, which goes on from there.
+    if (known) { void this.go(view.webContents, known); return; }
     void view.webContents.loadURL(known ?? (ref ? CLAUDE_CODE_URL : SIGN_IN_URL)).catch(() => {
       /* offline, or redirected to sign in: the page says so itself */
     });
     if (!ref) view.webContents.focus();
+  }
+
+  // To a session's address: within claude.ai if it's running there, else by loading it.
+  private async go(wc: WebContents, url: string): Promise<void> {
+    this.settled.delete(wc);
+    this.quick.delete(wc);
+    const path = new URL(url).pathname;
+    const still = () => !wc.isDestroyed() && this.going.get(wc) === path;
+    this.going.set(wc, path);
+    const start = () => wc.loadURL(url).catch(() => { /* offline, or redirected to sign in: the page says so itself */ });
+    const routed = !!wc.getURL() && await Promise.race([
+      wc.executeJavaScript(routeJs(path)).catch(() => false), new Promise<boolean>((r) => setTimeout(() => r(false), ROUTE_MS)),
+    ]);
+    if (!still()) return;
+    if (!routed) { await start(); return; }
+    this.quick.add(wc);
+    // Taken there, but nothing came of it (a claude.ai that has been updated since, say): start over.
+    setTimeout(() => {
+      if (!still() || this.settled.has(wc)) return;
+      void wc.executeJavaScript(SETTLED_JS).catch(() => null).then((p: PageLook | null) => {
+        if (!still() || this.settled.has(wc) || p?.msgs) return;
+        this.quick.delete(wc);
+        void start();
+      });
+    }, ROUTED_MS);
+  }
+
+  // A kept page to take to another session, if there's one to spare.
+  private take(opening: boolean): WebContentsView | null {
+    for (;;) {
+      const ref = spare([...this.parked.keys()], this.wanted.slice(0, WARM_MAX), opening);
+      const v = ref ? this.parked.get(ref) : undefined;
+      if (!ref || !v) return null;
+      this.parked.delete(ref);
+      if (!v.webContents.isDestroyed() && !v.webContents.isCrashed()) return v;
+      this.discard(v);
+    }
+  }
+
+  private discard(v: WebContentsView): void {
+    if (!this.win.isDestroyed() && this.win.contentView.children.includes(v)) this.win.contentView.removeChildView(v);
+    if (!v.webContents.isDestroyed()) v.webContents.close();
   }
 
   // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
@@ -640,19 +732,25 @@ export class ClaudePage {
         const ref = want.find((r) => !this.parked.has(r) && !tried.has(r));
         if (!ref) break;
         tried.add(ref);
-        const view = this.make();
+        // A page to spare goes there; a new one only starts while every kept page is wanted.
+        const view = this.take(false) ?? this.make();
+        const mine = this.loading = { ref, view };
         const wc = view.webContents;
         wc.setAudioMuted(true);
         const { bounds, zoom } = column(this.space ?? { x: 0, y: 0, width: 1280, height: 690 });
         view.setBounds(wings(bounds, this.win.getContentBounds().width));
+        view.setVisible(true);
         this.win.contentView.addChildView(view);
-        await wc.loadURL(known[ref]).catch(() => {});
-        if (wc.isDestroyed()) continue;
-        wc.setZoomFactor(zoom);
-        await Promise.all([this.tidy(wc), this.settle(wc)]);
-        if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view);
-        if (!wc.isDestroyed()) view.setVisible(false);
-        if (wc.isDestroyed() || this.parked.has(ref) || ref === this.viewRef) { if (!wc.isDestroyed()) wc.close(); continue; }
+        await this.go(wc, known[ref]);
+        if (this.loading === mine && !wc.isDestroyed()) {
+          wc.setZoomFactor(zoom);
+          await Promise.all([this.tidy(wc), this.settle(wc)]);
+        }
+        if (this.loading !== mine) break;   // the pilot opened a session meanwhile (open): that comes first
+        this.loading = null;
+        if (wc.isDestroyed() || this.win.isDestroyed()) continue;
+        this.win.contentView.removeChildView(view);
+        view.setVisible(false);
         this.parked.set(ref, view);
         this.evict();
       }
@@ -679,7 +777,7 @@ export class ClaudePage {
 
   // The current page, if it's on a session, to the background; the next page is a new one. Past a
   // few, the oldest one closes.
-  private park(): void {
+  private park(evict = true): void {
     const v = this.view, ref = this.viewRef;
     this.viewRef = null;
     if (!v || !ref || v.webContents.isDestroyed()) return;
@@ -688,7 +786,7 @@ export class ClaudePage {
     this.parked.delete(ref);
     this.parked.set(ref, v);
     this.view = null;
-    this.evict();
+    if (evict) this.evict();
   }
 
   private evict(): void {
@@ -728,6 +826,7 @@ export class ClaudePage {
   // Signing out: claude.ai's sign-in and everything it kept here, and the page closed.
   async signOut(): Promise<void> {
     this.hide();
+    if (this.loading) { this.discard(this.loading.view); this.loading = null; }
     for (const v of this.parked.values()) if (!v.webContents.isDestroyed()) v.webContents.close();
     this.parked.clear();
     await session.fromPartition(PARTITION).clearStorageData();
@@ -805,7 +904,17 @@ export class ClaudePage {
   // page nobody sees: opening one of them then goes straight there. At most every few minutes.
   async learn(sessions: { ref: string; name: string }[]): Promise<void> {
     const known = this.deps.remembered();
-    const missing = sessions.filter((x) => x.ref && x.name && !known[x.ref]);
+    let missing = sessions.filter((x) => x.ref && x.name && !known[x.ref]);
+    // A page already loaded has the list too: no need to start another for it.
+    const loaded = missing.length ? [...this.parked.values()].find((v) => !v.webContents.isDestroyed()) : undefined;
+    if (loaded) {
+      const links = (await loaded.webContents.executeJavaScript(LINKS_HERE_JS).catch(() => [])) as PageLink[];
+      missing = missing.filter((x) => {
+        const href = findSession(links, x.name);
+        if (href) this.deps.remember(x.ref, href);
+        return !href;
+      });
+    }
     if (!missing.length || Date.now() - this.learnedAt < LEARN_EVERY_MS || !(await this.signedIn())) return;
     this.learnedAt = Date.now();
     await quietly(async (wc) => {
@@ -898,14 +1007,16 @@ export class ClaudePage {
   private async settle(wc: WebContents, onStage?: (stage: number) => void): Promise<void> {
     const until = Date.now() + SETTLE_MS;
     const settling = new Settling();
+    const sent = this.going.get(wc);
     while (Date.now() < until && !wc.isDestroyed()) {
       const stage = settling.look(await wc.executeJavaScript(SETTLED_JS).catch(() => null) as PageLook | null, Date.now());
       if (stage === 3) break;
       onStage?.(stage);
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, this.quick.has(wc) ? LOOK_EVERY_QUICK_MS : LOOK_EVERY_MS));
     }
     if (!wc.isDestroyed()) await wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {});
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, this.quick.has(wc) ? 80 : 300));
+    if (!wc.isDestroyed() && this.going.get(wc) === sent) this.settled.add(wc);
   }
 
   // claude.ai's session list draws after the page loads (and only once signed in), so look a few
@@ -922,7 +1033,7 @@ export class ClaudePage {
         if (href && finding === this.finding) {
           t.found = true;
           this.deps.remember(t.ref, href);
-          await wc.loadURL(href).catch(() => {});
+          await this.go(wc, href);
           return;
         }
         await new Promise((r) => setTimeout(r, 800));

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, WebContentsView: class {}, session: {} }));
-import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK, Settling, wings, type PageLook } from '../claudePage';
+import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK, Settling, wings, type PageLook, routeJs, spare } from '../claudePage';
 
 const links = [
   { href: 'https://claude.ai/code/session_01AAA', text: 'Fix login\n2h ago' },
@@ -121,12 +121,47 @@ describe('when a loading page is shown', () => {
     expect(at).toBeLessThanOrEqual(2600);
     const empty = new Settling();
     expect(empty.look(p({}), 0)).toBe(1);
-    expect(empty.look(p({}), 6000)).toBe(3);
+    expect(empty.look(p({}), 6000)).toBe(1);   // a slow start
+    expect(empty.look(p({}), 12_000)).toBe(3);
   });
 });
 
 describe('a page loading out of sight', () => {
   it('keeps its size, with one column of pixels in the window', () => {
     expect(wings({ x: 0, y: 0, width: 1280, height: 752 }, 1280)).toEqual({ x: 1279, y: 0, width: 1280, height: 752 });
+  });
+});
+
+describe('going to another session in a claude.ai already running', () => {
+  it('takes the oldest page nobody is about to open', () => {
+    expect(spare(['a', 'b', 'c'], ['a', 'c'], false)).toBe('b');
+    expect(spare(['a', 'b', 'c'], [], true)).toBe('a');
+  });
+  it('takes a wanted page only for a session being opened now', () => {
+    expect(spare(['a', 'b'], ['a', 'b'], false)).toBeNull();
+    expect(spare(['a', 'b'], ['a', 'b'], true)).toBe('a');
+    expect(spare([], [], true)).toBeNull();
+  });
+
+  const run = (href: string, boxes: number, to: string) => {
+    const old = [{}, {}] as { __adOld?: boolean }[];
+    const went: string[] = [];
+    const u = new URL(href);
+    const ok = new Function('location', 'document', 'history', 'dispatchEvent', 'PopStateEvent', `return ${routeJs(to)}`)(
+      { hostname: u.hostname, pathname: u.pathname },
+      { querySelectorAll: (q: string) => (q.includes('textarea') ? Array.from({ length: boxes }, () => ({ isConnected: true })) : old) },
+      { pushState: (_s: unknown, _t: string, p: string) => went.push(p) }, () => true, class {},
+    );
+    return { ok, went, old };
+  };
+  it('goes there by the address and marks the old messages', () => {
+    const r = run('https://claude.ai/code/session_a', 1, '/code/session_b');
+    expect(r).toMatchObject({ ok: true, went: ['/code/session_b'] });
+    expect(r.old.every((e) => e.__adOld)).toBe(true);
+  });
+  it('leaves a page that is not running, not on Claude Code or already there to a full load', () => {
+    expect(run('https://claude.ai/code/session_a', 0, '/code/session_b')).toMatchObject({ ok: false, went: [] });
+    expect(run('https://claude.ai/login', 1, '/code/session_b')).toMatchObject({ ok: false, went: [] });
+    expect(run('https://claude.ai/code/session_b', 1, '/code/session_b')).toMatchObject({ ok: false, went: [] });
   });
 });
