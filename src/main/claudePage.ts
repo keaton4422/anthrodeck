@@ -9,6 +9,7 @@
 
 import { BrowserWindow, WebContentsView, session, type Rectangle, type WebContents } from 'electron';
 import { runLogin, type Login } from './claudeLogin';
+import { SKIN_CSS, SKIN_JS } from './pageSkin';
 import { parseLook, type RawLook, type SessionLook } from './sessionLook';
 
 export const CLAUDE_CODE_URL = 'https://claude.ai/code';
@@ -520,6 +521,11 @@ export class ClaudePage {
         e.preventDefault();
         void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adKey && window.__adKey('${dir}', ${!!input.isAutoRepeat})` }]).catch(() => {});
       }
+    });
+    // Dressed as AnthroDeck before it's ever seen.
+    wc.on('dom-ready', () => {
+      void wc.insertCSS(SKIN_CSS).catch(() => {});
+      void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: SKIN_JS }]).catch(() => {});
     });
     watchPad(wc, (p) => {
       // The pad reaching the page again means Steam's keyboard is down (it takes the pad while up).
