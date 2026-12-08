@@ -167,7 +167,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       observe(r.sessions);
       // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
       const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter(theirTurn), ...r.sessions.filter((x) => x.status === 'busy')];
-      wantNext.current = next.map((x) => x.ref);
+      // With none of those, the first one: whichever is opened, it then goes to a claude.ai already running.
+      wantNext.current = (next.length ? next : r.sessions.filter((x) => x.status !== 'offline').slice(0, 1)).map((x) => x.ref);
       window.electronAPI.claudePrewarm([...(peek.current ? [peek.current] : []), ...wantNext.current]);
       void readLooks();
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
