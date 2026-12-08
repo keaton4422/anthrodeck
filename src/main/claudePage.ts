@@ -253,10 +253,11 @@ export const PAD_JS = `(() => {
   const BOX = 'textarea, [contenteditable="true"], input:not([type=hidden]):not([type=checkbox]):not([type=radio])';
   const label = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().split('\\n')[0];
   const usable = (e) => {
-    if (e.disabled || e.getAttribute('aria-disabled') === 'true' || e.closest('[aria-hidden="true"], [inert]')) return false;
+    // Nor what AnthroDeck's look puts out of sight (main/pageSkin.ts): the header and its buttons.
+    if (e.disabled || e.getAttribute('aria-disabled') === 'true' || e.closest('[aria-hidden="true"], [inert], .ad-skin .epitaxy-titlebar')) return false;
     const r = e.getBoundingClientRect();
     return r.width >= 6 && r.height >= 6 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
-      && getComputedStyle(e).visibility !== 'hidden';
+      && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
   };
   const openMenu = () => [...document.querySelectorAll('[role=menu], [role=listbox], [role=dialog]')].find((m) => m.offsetParent && usable(m));
   // What the ring can go to: an open menu's items; else the controls around the conversation (the

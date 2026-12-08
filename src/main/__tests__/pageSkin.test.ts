@@ -1,0 +1,16 @@
+import { describe, it, expect } from 'vitest';
+import { SKIN_CSS, SKIN_JS } from '../pageSkin';
+
+describe('a session\'s page in AnthroDeck\'s look', () => {
+  it('only ever applies while the page is dressed', () => {
+    const css = SKIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].replace(/\([^()]*(\([^()]*\)[^()]*)*\)/g, '').split(',')).map((x) => x.trim()).filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(20);
+    expect(selectors.filter((x) => !x.startsWith('html.ad-skin'))).toEqual([]);
+  });
+  it('leaves approvals, questions, Send and Stop in sight', () => {
+    const hides = [...SKIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*(?:display: none|visibility: hidden|opacity: 0 )[^}]*)\}/g)].map((m) => m[1]).join(' ');
+    expect(hides).not.toMatch(/approval|next-step|send|stop|dialog|menu/i);
+  });
+  it('is a script that parses', () => { expect(() => new Function(SKIN_JS)).not.toThrow(); });
+});
