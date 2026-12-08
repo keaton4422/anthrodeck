@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { believable, rcNews, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
+import { believable, rcNews, stillDone, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
 
 const LISTING = `Peer sessions (6):
   LED Window camera loader [609e05]  ·  interactive  ·  idle  ·  Claude Desktop session  ·  started 4d ago
@@ -62,5 +62,14 @@ describe('being called back', () => {
     expect(rcNews(at('requires_action'), at('requires_action'))).toEqual([]);
     expect(rcNews(at('running'), at('idle'))).toEqual([{ ref: '3c521d', why: 'Vendor portal finished' }]);
     expect(rcNews(at('running'), at('offline'))).toEqual([]);
+  });
+  it('keeps a finished session marked until it is opened or works again', () => {
+    let done = stillDone(new Set(), at('running'), at('idle'));
+    expect([...done]).toEqual(['3c521d']);
+    done = stillDone(done, at('idle'), at('idle'));
+    expect([...done]).toEqual(['3c521d']);
+    expect(stillDone(done, at('idle'), at('running')).size).toBe(0);
+    done.delete('3c521d');                                   // opened
+    expect(stillDone(done, at('idle'), at('idle')).size).toBe(0);
   });
 });

@@ -246,7 +246,10 @@ function page(): ClaudePage | null {
 }
 type Bounds = { x: number; y: number; width: number; height: number };
 const whole = (b: Bounds) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) });
-ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds) => page()?.open(String(ref), String(name), whole(b)));
+ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds) => {
+  liveEvents.emit('seen', String(ref));
+  page()?.open(String(ref), String(name), whole(b));
+});
 // Claude Code's own sign-in on the same page (main/claudeLogin.ts).
 ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {
   const engine = locateEngine((store.get('enginePath', '') as string) || null, defaultLocateDeps(app.isPackaged ? null : app.getAppPath()));
@@ -264,7 +267,11 @@ ipcMain.on('claude:learn', (_, list: unknown) => {
   const sessions = list.filter((x): x is { ref: string; name: string } => !!x && typeof x.ref === 'string' && typeof x.name === 'string');
   void page()?.learn(sessions);
 });
-ipcMain.on('claude:hide', () => claudePage?.hide());
+ipcMain.on('claude:hide', () => {
+  const ref = claudePage?.onScreen();
+  if (ref) liveEvents.emit('seen', ref);   // what finished while they watched isn't news on Home
+  claudePage?.hide();
+});
 // Home's likeliest next sessions, loaded ahead out of sight; and what Claude is doing in the loaded ones.
 ipcMain.on('claude:prewarm', (_, refs: unknown) => {
   if (Array.isArray(refs)) void page()?.prewarm(refs.filter((r): r is string => typeof r === 'string'));

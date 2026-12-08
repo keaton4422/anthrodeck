@@ -25,6 +25,8 @@ interface Props {
   onQuitGame?: (appid: string) => void;
   // A session calling the pilot (or done), over the hints for a few seconds; a tap opens it.
   alert?: { why: string; onOpen: () => void } | null;
+  // Sessions waiting on the pilot, and ones finished since last opened: a count beside the logo.
+  waiting?: { needs: number; done: number };
   onSettings: () => void;
   onCockpit: () => void;
   onHome: () => void;
@@ -64,7 +66,7 @@ function LiveModePill({ mode }: { mode: string | null }) {
 // One row, so the screens above get the height.
 export function StatusBar({
   isListening, isTranscribing, isStreaming, engineReady, projectPath, projectHostLabel,
-  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome, battery, game, onQuitGame, alert,
+  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome, battery, game, onQuitGame, alert, waiting,
 }: Props) {
   const [armed, setArmed] = useState(false);
   const quit = () => {
@@ -87,6 +89,8 @@ export function StatusBar({
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', color: '#ECECEC' }}>
           ANTHRO<span style={{ color: '#CC785C' }}>DECK</span>
         </span>
+        {/* Always there, so it fades in without moving the hints. */}
+        <Count n={(waiting?.needs ?? 0) + (waiting?.done ?? 0)} tone={waiting?.needs ? '#E0A040' : '#52A77C'} />
       </button>
 
       {/* The screen's hints (Home puts its legend here). */}
@@ -125,6 +129,15 @@ export function StatusBar({
       <button onClick={onSettings} title="Settings (Menu)" style={{ ...chip, fontSize: 16, padding: '4px 10px' }}>⚙</button>
       {battery && <BatteryMeter {...battery} />}
     </div>
+  );
+}
+
+function Count({ n, tone }: { n: number; tone: string }) {
+  return (
+    <span title={`${n} waiting on you or finished`} style={{
+      width: 24, height: 20, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+      background: tone, color: '#141413', fontSize: 13, fontWeight: 700, opacity: n ? 1 : 0, transition: 'opacity 0.3s, background 0.3s',
+    }}>{n > 9 ? '9+' : n || ''}</span>
   );
 }
 

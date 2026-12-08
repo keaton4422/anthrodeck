@@ -36,7 +36,7 @@ import { LiveLink, setupRelay, WATCH_PY, type LiveLinkStatus } from '../live';
 import { DeckRc, linkSpawner, setupHub, stopHub, type HubResult, type LinkSpawner } from '../rclink';
 import { reconnectHeld } from '../held';
 import { ACTIVITY_PY, toActivity, type RawActivity } from '../activity';
-import { believable, rcNews, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
+import { believable, rcNews, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
 import { RemoteAsks } from '../remoteAsks';
 
 interface Pending<T> { resolve: (v: T) => void; fallback: T }
@@ -153,6 +153,9 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     },
   });
   let rcHeard: RcSession[] | null = null;   // the listing before, to tell what's new
+  let rcDone = new Set<string>();            // finished, not opened since
+  const sendWaiting = () => send('rc:waiting', { needs: rcKnown.filter((x) => x.status === 'needs').length, done: rcDone.size });
+  liveEvents.on('seen', (ref: string) => { if (rcDone.delete(ref)) sendWaiting(); });
   const readSessions = async () => {
     const link = deckRc();
     if (!link) return { sessions: [], fresh: true, error: 'Remote Control is off (Settings → Reach it from anywhere).' };
@@ -165,9 +168,11 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       if (fresh) {
         rcKnown = found;
         for (const n of rcNews(rcHeard, found)) liveEvents.emit('ping', n.why, n.ref);
+        rcDone = stillDone(rcDone, rcHeard, found);
         rcHeard = found;
+        sendWaiting();
       }
-      return { sessions: rcKnown.map((x) => ({ ...x, said: rcSaid.get(x.name) ?? null })), fresh, error: null };
+      return { sessions: rcKnown.map((x) => ({ ...x, said: rcSaid.get(x.name) ?? null, done: rcDone.has(x.ref) })), fresh, error: null };
     } catch (e) {
       return { sessions: rcKnown, fresh: false, error: (e as Error).message };
     }

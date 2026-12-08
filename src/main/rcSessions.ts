@@ -10,6 +10,7 @@ export interface RcSession {
   ref: string;            // Remote Control's short id, "fa1763"
   name: string;
   status: 'needs' | 'busy' | 'idle' | 'offline';   // needs: stopped on an approval or a question
+  done?: boolean;         // finished since the pilot last opened it
   said?: string | null;   // its last reply, when the AnthroDeck plugin on its computer sent one
 }
 
@@ -42,6 +43,12 @@ export function rcNews(before: RcSession[] | null, now: RcSession[]): RcNews[] {
     ...now.filter((s) => s.status === 'needs' && was.get(s.ref) !== 'needs').map((s) => ({ ref: s.ref, why: `${s.name} needs you` })),
     ...now.filter((s) => s.status === 'idle' && was.get(s.ref) === 'busy').map((s) => ({ ref: s.ref, why: `${s.name} finished` })),
   ];
+}
+
+// The sessions that finished and haven't been opened since: `done`, after another listing.
+export function stillDone(done: Set<string>, before: RcSession[] | null, now: RcSession[]): Set<string> {
+  const was = new Map((before ?? []).map((s) => [s.ref, s.status]));
+  return new Set(now.filter((s) => s.status === 'idle' && (done.has(s.ref) || was.get(s.ref) === 'busy')).map((s) => s.ref));
 }
 
 // Whether a listing can be taken at its word. Just after the Deck wakes, or before the network is

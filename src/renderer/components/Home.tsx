@@ -42,9 +42,11 @@ const LANES = [
   { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
   { key: 'done', title: 'Finished · Needs You', color: C.clay, empty: 'Nothing waiting on you.' },
 ] as const;
+// Finished, and the pilot's turn: seen finishing, or its reply came through the plugin.
+const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s.said);
 function laneOf(item: Item): number {
   if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
-  if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.status === 'needs' || item.session.said ? 2 : 0;
+  if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.status === 'needs' || theirTurn(item.session) ? 2 : 0;
   return 2;   // the session open here waits on the pilot
 }
 
@@ -156,7 +158,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       keepSessions(r.sessions);
       observe(r.sessions);
       // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
-      const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter((x) => x.status !== 'busy' && x.status !== 'needs' && x.said), ...r.sessions.filter((x) => x.status === 'busy')];
+      const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter(theirTurn), ...r.sessions.filter((x) => x.status === 'busy')];
       window.electronAPI.claudePrewarm(next.map((x) => x.ref));
       void window.electronAPI.claudeDoing().then((d) => { if (on) { doingCache = d; setDoing(d); } }).catch(() => {});
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
@@ -193,7 +195,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     const list = rcList.filter((r) => !here.has(r.name));
     // Idle ones that just finished a turn (the plugin sent their reply) are the pilot's turn: first.
     const idle = list.filter((r) => r.status === 'idle');
-    return { needs: list.filter((r) => r.status === 'needs'), busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter((r) => r.said), ...idle.filter((r) => !r.said)] };
+    return { needs: list.filter((r) => r.status === 'needs'), busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter(theirTurn), ...idle.filter((r) => !theirTurn(r))] };
   }, [rcList, live]);
   // What needs an answer, then what Claude is working on, then the pilot's turns.
   const left = useMemo<Item[]>(() => {
@@ -324,7 +326,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : r.said ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -335,7 +337,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   }), [left, current, doing]);
   const needs = queue.needs.length + rc.needs.length;
   const working = queue.working.length + rc.busy.length;
-  const turns = queue.turn.length + rc.idle.filter((r) => r.said).length;
+  const turns = queue.turn.length + rc.idle.filter(theirTurn).length;
   const hour = new Date().getHours();
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const summary = catching && !needs ? 'Catching up with your sessions…' : [
@@ -360,9 +362,9 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const busy = item.session.status === 'busy';
               const asks = item.session.status === 'needs';
               return (
-                <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !item.session.said} index={i} onClick={go}>
-                  <Kicker color={asks ? C.amber : busy ? C.green : item.session.said ? C.clay : C.faint} pulse={busy || asks}>
-                    {asks ? 'Needs You' : busy ? 'Working' : item.session.said ? 'Your Turn' : 'Idle'}
+                <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
+                  <Kicker color={asks ? C.amber : busy ? C.green : theirTurn(item.session) ? C.clay : C.faint} pulse={busy || asks}>
+                    {asks ? 'Needs You' : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
                       const at = t && (busy ? t.busySince : lastBusyAt(t));
