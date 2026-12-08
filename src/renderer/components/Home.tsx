@@ -64,6 +64,7 @@ interface Props {
   onNewTask: (env: string) => void;     // a new session in a folder a computer offers over Remote Control
   hintsSlot?: HTMLElement | null;       // the bottom bar's place for this screen's button hints
   onGames?: () => void;                 // X: the games
+  onRoster?: (sessions: RcSession[], ready: boolean) => void;   // the sessions, and whether they're read since the wake
 }
 
 type Item =
@@ -94,7 +95,7 @@ const RC_EVERY_MS = 30_000;
 const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 
 const Home = forwardRef<HomeNav, Props>(function Home(
-  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot, onGames }, ref,
+  { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot, onGames, onRoster }, ref,
 ) {
   // Both computers' projects: the shown one drives the columns, both feed the readout.
   const [walls, setWalls] = useState<Record<Machine, PitWall | null>>(
@@ -141,6 +142,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   // Remote Control sessions on any computer, apart from the ones already here in full over SSH.
   const [rcList, setRcList] = useState<RcSession[]>(rcCache);
   const [catching, setCatching] = useState(!rcFresh);
+  useEffect(() => { onRoster?.(rcList, !catching); }, [rcList, catching, onRoster]);
   const [doing, setDoing] = useState<Record<string, string>>(doingCache);
   // What they're doing changes faster than the list: read it from the loaded pages every few seconds.
   useEffect(() => {

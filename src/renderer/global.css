@@ -178,3 +178,4 @@ body { font-variant-numeric: tabular-nums; }
 /* The loader between sessions: the terminal comes up, and zooms past as the page takes its place. */
 @keyframes ad-term-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes ad-term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.12); } }
+@keyframes ad-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }

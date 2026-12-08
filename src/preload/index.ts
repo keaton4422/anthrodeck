@@ -138,8 +138,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('rc:waiting', h);
     return () => { ipcRenderer.removeListener('rc:waiting', h); };
   },
-  onWake: (cb: () => void) => {
-    const h = () => cb();
+  onWake: (cb: (sleptMs: number) => void) => {
+    const h = (_: unknown, sleptMs: number) => cb(sleptMs);
     ipcRenderer.on('app:wake', h);
     return () => { ipcRenderer.removeListener('app:wake', h); };
   },

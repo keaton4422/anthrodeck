@@ -42,7 +42,8 @@ import { useStore } from './hooks/useStore';
 import { useProject } from './hooks/useProject';
 import { useTelemetry } from './hooks/useTelemetry';
 import { EngineSettingsPayload, PendingWrite, PendingQuestion, TeachRequest, type BesideState } from './types';
-import { setShown } from './lib/shown';
+import { setShown, setStarting, settlePad } from './lib/shown';
+import { MechBoot } from './components/MechBoot';
 
 
 const MILESTONE_TOAST: Record<string, string> = {
@@ -84,6 +85,17 @@ export default function App() {
   // Home is the launch screen; the chat takes over once a session is under way.
   const [showHome, setShowHome] = useState(true);
   const homeNav = useRef<HomeNav>(null);
+  // Starting up, after a launch or a sleep: the mech over Home until the sessions are in.
+  const [boot, setBoot] = useState<{ id: number; sleptMs: number | null } | null>({ id: 0, sleptMs: null });
+  const [roster, setRoster] = useState<{ sessions: RcSession[]; ready: boolean }>({ sessions: [], ready: false });
+  const onRoster = useCallback((sessions: RcSession[], ready: boolean) => setRoster({ sessions, ready }), []);
+  const onHome = useRef(true);      // Home is what's on screen (set below)
+  useEffect(() => window.electronAPI.onWake((sleptMs) => {
+    if (!sleptMs || !onHome.current) return;
+    setRoster((r) => ({ ...r, ready: false }));
+    setBoot({ id: Date.now(), sleptMs });
+  }), []);
+  const endBoot = useCallback(() => { settlePad(); setBoot(null); }, []);
   // A session running on the remote computer, open on the live session screen (from Home's LIVE rows).
   const [liveOpen, setLiveOpen] = useState<LiveSession | null>(null);
   const live = useLive();
@@ -731,6 +743,14 @@ export default function App() {
     if (!voiceReady) { if (on) voiceProblem('Voice isn\'t set up on this device yet (Settings → Voice).'); return; }
     if (on) { startDictation(); fireFeedback('voice-start'); } else { stopDictation(); fireFeedback('voice-stop'); }
   }), [voiceReady, startDictation, stopDictation, fireFeedback, showToast]);
+  onHome.current = showHome && !liveOpen && !rcOpen && !cockpitOpen && !modalActive && !showSettings && !folderPick && besideShown;
+  const homeUp = onHome.current;
+  // Something came up over Home (a question, a game): the start-up gives way, and the pad with it.
+  useEffect(() => {
+    if (boot && !homeUp) { setBoot(null); return undefined; }
+    setStarting(!!boot);
+    return () => setStarting(false);
+  }, [boot, homeUp]);
   const homeOwnsPad = showHome && !liveOpen && !rcOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
   // The live session screen: B back to Home, A to the message box, D-pad and right stick scroll.
   const liveOwnsPad = !!liveOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
@@ -1090,6 +1110,7 @@ export default function App() {
           ref={homeNav}
           hintsSlot={cockpitOpen || showSettings ? null : hintsSlot}
           onGames={() => setCockpitOpen(true)}
+          onRoster={onRoster}
           projectPath={projectPath}
           projectHost={projectHost}
           current={currentSession}
@@ -1131,6 +1152,7 @@ export default function App() {
       )}
 
       {/* The one bar, along the bottom (components/StatusBar.tsx). */}
+      {boot && homeUp && <MechBoot key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} onDone={endBoot} />}
       <StatusBar
         isListening={dictationListening}
         isTranscribing={transcribing}
