@@ -9,6 +9,7 @@ import { BarHint } from './StatusBar';
 import { C, folderName, liveSource } from '../lib/ui';
 import { HomeBriefing, BRIEF_COLS, type Objective } from './HomeBriefing';
 import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
+import { keepSessions, lastSessions } from '../lib/lastSessions';
 
 // Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
 // the order it needs a thumb: waiting on an answer (with the question), what Claude is working in,
@@ -41,9 +42,11 @@ const LANES = [
   { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
   { key: 'done', title: 'Finished · Needs You', color: C.clay, empty: 'Nothing waiting on you.' },
 ] as const;
+// Finished, and the pilot's turn: seen finishing, or its reply came through the plugin.
+const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s.said);
 function laneOf(item: Item): number {
   if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
-  if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.said ? 2 : 0;
+  if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.status === 'needs' || theirTurn(item.session) ? 2 : 0;
   return 2;   // the session open here waits on the pilot
 }
 
@@ -81,11 +84,14 @@ type Item =
 const wallCache: Partial<Record<Machine, { wall: PitWall; at: number }>> = {};
 const OTHER_FRESH_MS = 60_000;
 // Every Remote Control session on the account (main/rcSessions.ts), kept between visits.
-let rcCache: RcSession[] = [];
+// Their names are kept between launches too (lib/lastSessions.ts), so a cold start opens on them.
+let rcCache: RcSession[] = lastSessions();
+let rcFresh = false;         // read since launch, or since the Deck last woke
 let envCache: string[] = [];
 // What Claude is doing in each session whose page is loaded (main/claudePage.ts), by ref.
 let doingCache: Record<string, string> = {};
 const RC_EVERY_MS = 30_000;
+const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 
 const Home = forwardRef<HomeNav, Props>(function Home(
   { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot, onGames }, ref,
@@ -134,6 +140,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     [live, projectHost]);
   // Remote Control sessions on any computer, apart from the ones already here in full over SSH.
   const [rcList, setRcList] = useState<RcSession[]>(rcCache);
+  const [catching, setCatching] = useState(!rcFresh);
   const [doing, setDoing] = useState<Record<string, string>>(doingCache);
   // What they're doing changes faster than the list: read it from the loaded pages every few seconds.
   useEffect(() => {
@@ -145,19 +152,34 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   useEffect(() => {
     let on = true;
     const get = () => window.electronAPI.rcSessions().then((r) => {
-      if (!on) return;
+      if (!on || !r.fresh) return;
       rcCache = r.sessions; setRcList(r.sessions);
+      rcFresh = true; setCatching(false);
+      keepSessions(r.sessions);
       observe(r.sessions);
-      // The ones likeliest opened next, loaded ahead: done (with a reply), then running.
-      const next = [...r.sessions.filter((x) => x.status !== 'busy' && x.said), ...r.sessions.filter((x) => x.status === 'busy')];
+      // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
+      const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter(theirTurn), ...r.sessions.filter((x) => x.status === 'busy')];
       window.electronAPI.claudePrewarm(next.map((x) => x.ref));
       void window.electronAPI.claudeDoing().then((d) => { if (on) { doingCache = d; setDoing(d); } }).catch(() => {});
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
     });
-    void get();
-    const id = window.setInterval(() => void get(), RC_EVERY_MS);
-    const off = window.electronAPI.onRcDone(() => void get());
-    return () => { on = false; window.clearInterval(id); off(); };
+    // Just launched or woken: ask again every couple of seconds until there's a real answer.
+    let round = 0;
+    const catchUp = async () => {
+      const mine = ++round;
+      for (let i = 0; i < 30 && on && mine === round; i++) {
+        await get().catch(() => {});
+        if (rcFresh) return;
+        await new Promise((r) => setTimeout(r, RC_RETRY_MS));
+      }
+    };
+    // The last known sessions' pages start loading before the list is in.
+    if (!rcFresh && rcCache.length) window.electronAPI.claudePrewarm(rcCache.map((x) => x.ref));
+    void catchUp();
+    const id = window.setInterval(() => void get().catch(() => {}), RC_EVERY_MS);
+    const off = window.electronAPI.onRcDone(() => void get().catch(() => {}));
+    const offWake = window.electronAPI.onWake(() => { rcFresh = false; setCatching(true); void catchUp(); });
+    return () => { on = false; window.clearInterval(id); off(); offWake(); };
   }, []);
   // Folders the pilot's computers offer for new tasks over Remote Control (claude.ai's own list).
   const [envs, setEnvs] = useState<string[]>(envCache);
@@ -173,12 +195,13 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     const list = rcList.filter((r) => !here.has(r.name));
     // Idle ones that just finished a turn (the plugin sent their reply) are the pilot's turn: first.
     const idle = list.filter((r) => r.status === 'idle');
-    return { busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter((r) => r.said), ...idle.filter((r) => !r.said)] };
+    return { needs: list.filter((r) => r.status === 'needs'), busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter(theirTurn), ...idle.filter((r) => !theirTurn(r))] };
   }, [rcList, live]);
   // What needs an answer, then what Claude is working on, then the pilot's turns.
   const left = useMemo<Item[]>(() => {
     const items: Item[] = [
       ...queue.needs.map((entry) => ({ kind: 'live', entry, group: 'needs' } as Item)),
+      ...rc.needs.map((session) => ({ kind: 'rc', session } as Item)),
       ...queue.working.map((entry) => ({ kind: 'live', entry, group: 'working' } as Item)),
       ...rc.busy.map((session) => ({ kind: 'rc', session } as Item)),
       ...(current ? [{ kind: 'continue' } as Item] : []),
@@ -303,7 +326,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: busy ? 'working' : r.said ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: (busy && doing[r.ref]) || r.said || trackOf(r.ref)?.said || null, meta: busy && doing[r.ref] ? `now: ${doing[r.ref]}` : null, track: trackOf(r.ref) }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -312,12 +335,13 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     }
     return [];
   }), [left, current, doing]);
-  const needs = queue.needs.length;
+  const needs = queue.needs.length + rc.needs.length;
   const working = queue.working.length + rc.busy.length;
-  const turns = queue.turn.length + rc.idle.filter((r) => r.said).length;
+  const turns = queue.turn.length + rc.idle.filter(theirTurn).length;
   const hour = new Date().getHours();
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const summary = [
+  // Just woken or launched, what's shown is from before: say so until the list is in.
+  const summary = catching ? 'Catching up with your sessions…' : [
     needs ? `${needs} waiting on you` : '',
     working ? `${working} humming along` : '',
     turns ? `${turns} ready for your next move` : '',
@@ -337,10 +361,11 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             }
             if (item.kind === 'rc') {
               const busy = item.session.status === 'busy';
+              const asks = item.session.status === 'needs';
               return (
-                <Row key={`rc-${item.session.ref}`} focused={focused} quiet={!busy && !item.session.said} index={i} onClick={go}>
-                  <Kicker color={busy ? C.green : item.session.said ? C.clay : C.faint} pulse={busy}>
-                    {busy ? 'Working' : item.session.said ? 'Your Turn' : 'Idle'}
+                <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
+                  <Kicker color={asks ? C.amber : busy ? C.green : theirTurn(item.session) ? C.clay : C.faint} pulse={busy || asks}>
+                    {asks ? 'Needs You' : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
                       const at = t && (busy ? t.busySince : lastBusyAt(t));
@@ -379,7 +404,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
             }
             return (
               <div key="calm" style={{ gridColumn: '1 / -1', fontSize: 17, color: C.dim, lineHeight: 1.5, padding: '8px 4px' }}>
-                {remote
+                {catching ? <>Catching up with your sessions…</> : remote
                   ? live?.connected
                     ? <>A clear runway. Press <Glyph b="Y" /> to start something new.</>
                     : <>Connecting to {remote.label}…</>
@@ -396,7 +421,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
-            <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
+            <div style={{ fontSize: 16, color: needs && !catching ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
           </div>
         </div>
       </div>
@@ -424,7 +449,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           objectives={objectives}
           sel={starting ? null : sel}
           onPick={(i) => { setSel(i); activate(left[i]); }}
-          calm={<>A clear runway. Press <Glyph b="Y" /> to start something new.</>}
+          calm={catching ? <>Catching up with your sessions…</> : <>A clear runway. Press <Glyph b="Y" /> to start something new.</>}
         />
       )}
 

@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { BarHint } from './StatusBar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { forgetSessions } from '../lib/lastSessions';
 import { useDragScroll } from '../hooks/useDragScroll';
 import { usePadFocus, type PadFocus } from '../hooks/usePadFocus';
 import { useUpdater } from '../hooks/useUpdater';
@@ -73,6 +74,7 @@ export function SettingsPanel({
     if (signingOut !== 'armed') { setSigningOut('armed'); return; }
     setSigningOut('busy');
     await window.electronAPI.claudeSignOut();
+    forgetSessions();
     const st = await window.electronAPI.engineStatus();
     setClaude(st.claude);
     setWebSignedIn(await window.electronAPI.claudeSignedIn());

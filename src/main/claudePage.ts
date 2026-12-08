@@ -331,7 +331,7 @@ const ARROWS: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Arrow
 // Session pages kept alive in the background besides the one open (each a full claude.ai page).
 const PARKED_MAX = 4;
 // Of those, how many Home may load ahead for the sessions most likely opened next.
-const WARM_MAX = 2;
+const WARM_MAX = 3;
 
 // Steam's keyboard covers about this much of the bottom of the screen in Game Mode. While it's up
 // the page is drawn above it, so the box being typed in stays in sight.
@@ -537,6 +537,11 @@ export class ClaudePage {
         this.evict();
       }
     } finally { this.warming = false; }
+  }
+
+  // The session whose page the pilot is looking at, if any.
+  onScreen(): string | null {
+    return this.view && this.viewRef && this.ready && !this.covered && this.win.contentView.children.includes(this.view) ? this.viewRef : null;
   }
 
   // What Claude is doing right now in each session whose page is loaded (current or kept).

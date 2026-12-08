@@ -11,7 +11,7 @@
 
 import { exec, execFile } from 'child_process';
 import { EventEmitter } from 'events';
-import { app, BrowserWindow, ipcMain, IpcMainEvent } from 'electron';
+import { app, BrowserWindow, ipcMain, IpcMainEvent, net } from 'electron';
 import os from 'os';
 import Anthropic from '@anthropic-ai/sdk';
 import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
@@ -36,7 +36,7 @@ import { LiveLink, setupRelay, WATCH_PY, type LiveLinkStatus } from '../live';
 import { DeckRc, linkSpawner, setupHub, stopHub, type HubResult, type LinkSpawner } from '../rclink';
 import { reconnectHeld } from '../held';
 import { ACTIVITY_PY, toActivity, type RawActivity } from '../activity';
-import { parseRcSessions, RcChats, type RcSession } from '../rcSessions';
+import { believable, rcNews, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
 import { RemoteAsks } from '../remoteAsks';
 
 interface Pending<T> { resolve: (v: T) => void; fallback: T }
@@ -136,33 +136,63 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
   }
   // Every Remote Control session on the account, on any computer (main/rcSessions.ts).
   let rcKnown: RcSession[] = [];
+  let rcEmpty = 0;             // listings in a row with no sessions
   const rcChats = new RcChats(() => {});
   // What each Remote Control session last said at the end of a turn (from the plugin), for Home.
   const rcSaid = new Map<string, string>();
   const remoteAsks = new RemoteAsks({
     ask: (card, signal) => ask('claude:ask-user', card, '', signal),
     answer: (to, id, decision) => deckRc()?.sendText(to, `ADK2R ${JSON.stringify({ t: 'answer', id, decision })}`, `ans-${id}`),
-    onAsk: (name) => liveEvents.emit('ping', `${name} needs you`),
+    onAsk: (name) => liveEvents.emit('ping', `${name} needs you`, rcKnown.find((x) => x.name === name)?.ref),
     onDone: (name, text) => {
       rcSaid.set(name, text);
       const ref = rcKnown.find((x) => x.name === name)?.ref;
       if (ref) rcChats.said(ref, text);
-      liveEvents.emit('ping', `${name} finished`);
+      liveEvents.emit('ping', `${name} finished`, ref);
       send('rc:done', name);
     },
   });
-  ipcMain.handle('rc:sessions', async () => {
+  let rcHeard: RcSession[] | null = null;   // the listing before, to tell what's new
+  let rcDone = new Set<string>();            // finished, not opened since
+  const sendWaiting = () => send('rc:waiting', { needs: rcKnown.filter((x) => x.status === 'needs').length, done: rcDone.size });
+  liveEvents.on('seen', (ref: string) => { if (rcDone.delete(ref)) sendWaiting(); });
+  const readSessions = async () => {
     const link = deckRc();
-    if (!link) return { sessions: [], error: 'Remote Control is off (Settings → Reach it from anywhere).' };
+    if (!link) return { sessions: [], fresh: true, error: 'Remote Control is off (Settings → Reach it from anywhere).' };
     try {
       const listing = await link.peers();
-      if (listing === null) return { sessions: rcKnown, error: 'Remote Control didn\'t answer.' };
-      rcKnown = parseRcSessions(listing);
-      return { sessions: rcKnown.map((x) => ({ ...x, said: rcSaid.get(x.name) ?? null })), error: null };
+      if (listing === null) return { sessions: rcKnown, fresh: false, error: 'Remote Control didn\'t answer.' };
+      const found = parseRcSessions(listing);
+      rcEmpty = found.length ? 0 : rcEmpty + 1;
+      const fresh = believable(found.length, rcKnown.length, rcEmpty);
+      if (fresh) {
+        rcKnown = found;
+        for (const n of rcNews(rcHeard, found)) liveEvents.emit('ping', n.why, n.ref);
+        rcDone = stillDone(rcDone, rcHeard, found);
+        rcHeard = found;
+        sendWaiting();
+      }
+      return { sessions: rcKnown.map((x) => ({ ...x, said: rcSaid.get(x.name) ?? null, done: rcDone.has(x.ref) })), fresh, error: null };
     } catch (e) {
-      return { sessions: rcKnown, error: (e as Error).message };
+      return { sessions: rcKnown, fresh: false, error: (e as Error).message };
     }
-  });
+  };
+  ipcMain.handle('rc:sessions', readSessions);
+  // Read on the Deck whatever is on screen (a session, a game), so the pilot is called back.
+  const rcWatch = process.platform === 'linux' ? setInterval(() => { if (rc) void readSessions(); }, 20_000) : null;
+  // After a wake the link session reconnects by itself, usually within the minute, and may have
+  // messages waiting for it, so it's only started over if it still doesn't answer after that.
+  let wakeCheck: ReturnType<typeof setTimeout> | null = null;
+  const checkLinkAfterWake = () => {
+    if (!rc) return;
+    if (wakeCheck) clearTimeout(wakeCheck);
+    wakeCheck = setTimeout(() => {
+      wakeCheck = null;
+      const link = rc;
+      if (!link || !net.isOnline()) return;   // coming back online checks again
+      void link.peers(15_000).catch(() => null).then((l) => { if (l === null && rc === link) return link.restart(); }).catch(() => {});
+    }, 45_000);
+  };
   // The hub on the other computer: put in place (or checked) once a run, the first time SSH gets there.
   let hub: { host: string; result: HubResult | null; error: string | null; at: number } | null = null;
   const ensureHub = async (restart = false) => {
@@ -503,8 +533,12 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       spawner?.preferSsh();
       live?.reconnectNow();
       reconnectHeld();
+      checkLinkAfterWake();
+      send('app:wake');   // Home reads the sessions again now, not at its next turn
     },
     shutdown() {
+      if (wakeCheck) clearTimeout(wakeCheck);
+      if (rcWatch) clearInterval(rcWatch);
       cancelAllPrompts();
       live?.stop();
       spawner?.stop();

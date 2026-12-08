@@ -9,7 +9,8 @@ import { HUB_NAME } from './rclink/mod';
 export interface RcSession {
   ref: string;            // Remote Control's short id, "fa1763"
   name: string;
-  status: 'busy' | 'idle' | 'offline';
+  status: 'needs' | 'busy' | 'idle' | 'offline';   // needs: stopped on an approval or a question
+  done?: boolean;         // finished since the pilot last opened it
   said?: string | null;   // its last reply, when the AnthroDeck plugin on its computer sent one
 }
 
@@ -25,11 +26,36 @@ export function parseRcSessions(listing: string): RcSession[] {
     const m = /^\s+(.+?) \[([0-9a-f]{4,})\]\s+·\s+([^·]+?)\s+·\s+(\S+)/.exec(line);
     if (!m || m[3].trim() !== 'Remote Control' || LINK_NAMES.has(m[1])) continue;
     const st = m[4];
-    out.push({ name: m[1], ref: m[2], status: st === 'offline' ? 'offline' : st === 'idle' ? 'idle' : 'busy' });
+    out.push({ name: m[1], ref: m[2], status: st === 'offline' || st === 'idle' ? st : st === 'requires_action' ? 'needs' : 'busy' });
   }
-  // Working first, then idle, offline last; the listing's own order (most recent) within each.
-  const rank = { busy: 0, idle: 1, offline: 2 } as const;
+  // Waiting on the pilot first, then working, then idle, offline last; the listing's own order (most recent) within each.
+  const rank = { needs: 0, busy: 1, idle: 2, offline: 3 } as const;
   return out.map((s, i) => [s, i] as const).sort((a, b) => rank[a[0].status] - rank[b[0].status] || a[1] - b[1]).map(([s]) => s);
+}
+
+// What changed between two listings that the pilot should hear about: sessions now waiting on them,
+// then ones that finished. The first listing is where things stand, not news.
+export interface RcNews { ref: string; why: string }
+export function rcNews(before: RcSession[] | null, now: RcSession[]): RcNews[] {
+  if (!before) return [];
+  const was = new Map(before.map((s) => [s.ref, s.status]));
+  return [
+    ...now.filter((s) => s.status === 'needs' && was.get(s.ref) !== 'needs').map((s) => ({ ref: s.ref, why: `${s.name} needs you` })),
+    ...now.filter((s) => s.status === 'idle' && was.get(s.ref) === 'busy').map((s) => ({ ref: s.ref, why: `${s.name} finished` })),
+  ];
+}
+
+// The sessions that finished and haven't been opened since: `done`, after another listing.
+export function stillDone(done: Set<string>, before: RcSession[] | null, now: RcSession[]): Set<string> {
+  const was = new Map((before ?? []).map((s) => [s.ref, s.status]));
+  return new Set(now.filter((s) => s.status === 'idle' && (done.has(s.ref) || was.get(s.ref) === 'busy')).map((s) => s.ref));
+}
+
+// Whether a listing can be taken at its word. Just after the Deck wakes, or before the network is
+// back, Claude Code can answer with no sessions at all; that only counts once it keeps saying so.
+export const EMPTY_BEFORE_BELIEVED = 3;
+export function believable(found: number, known: number, emptyInARow: number): boolean {
+  return found > 0 || known === 0 || emptyInARow >= EMPTY_BEFORE_BELIEVED;
 }
 
 // A cross-session message's own text, without Claude Code's envelope around it.

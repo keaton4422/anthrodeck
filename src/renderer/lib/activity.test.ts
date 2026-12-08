@@ -23,6 +23,13 @@ describe('how hard a session works', () => {
     expect(t.turns).toEqual([]);
   });
 
+  it('does not count the Deck\'s sleep as work', () => {
+    const t = record(emptyTrack(), true, null, 0);
+    const woke = 44 * 60 * 60_000;
+    expect(record(t, true, null, woke).busySince).toBe(woke);
+    expect(record(t, false, null, woke).turns).toEqual([]);
+  });
+
   it('draws the hour as busy shares per slot', () => {
     const now = WINDOW_MS;
     let t = record(emptyTrack(), true, null, now - 10);

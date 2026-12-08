@@ -4,6 +4,9 @@
 
 export const WINDOW_MS = 60 * 60_000;
 
+// Readings further apart than this have the Deck's sleep between them: what went on then isn't known.
+export const GAP_MS = 5 * 60_000;
+
 export interface Sample { at: number; busy: boolean }
 export interface Track {
   samples: Sample[];          // oldest first, within WINDOW_MS
@@ -18,7 +21,8 @@ export function emptyTrack(): Track {
 
 // One more reading of a session.
 export function record(t: Track, busy: boolean, said: string | null | undefined, now: number): Track {
-  const last = t.samples[t.samples.length - 1];
+  const prev = t.samples[t.samples.length - 1];
+  const last = prev && now - prev.at <= GAP_MS ? prev : undefined;
   const samples = [...t.samples, { at: now, busy }].filter((s) => now - s.at <= WINDOW_MS);
   const finished = last?.busy && !busy;
   return {

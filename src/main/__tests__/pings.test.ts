@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { news, pingKind } from '../pings';
+import { news, pingKind, PingGate } from '../pings';
 import type { LiveRequest, LiveSession, LiveState } from '../live';
 
 const s = (id: string, status: string): LiveSession =>
@@ -31,5 +31,15 @@ describe('the sound a ping makes', () => {
     expect(pingKind('Solar leads SEO/AEO platform needs you')).toBe('ask');
     expect(pingKind('Solar leads SEO/AEO platform finished')).toBe('done');
     expect(pingKind('A session needs you')).toBe('ask');
+  });
+});
+
+describe('the same news twice, and several at once', () => {
+  it('tells each once a minute, with one chime for a burst', () => {
+    const g = new PingGate();
+    expect(g.pass('A needs you', 0)).toEqual({ tell: true, chime: true });
+    expect(g.pass('B finished', 10)).toEqual({ tell: true, chime: false });
+    expect(g.pass('A needs you', 5000)).toEqual({ tell: false, chime: false });
+    expect(g.pass('A needs you', 61_000)).toEqual({ tell: true, chime: true });
   });
 });

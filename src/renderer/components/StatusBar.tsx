@@ -23,6 +23,10 @@ interface Props {
   // A Steam game running now, which the bar can quit (two presses) when Steam's menu won't open.
   game?: { appid: string; name: string } | null;
   onQuitGame?: (appid: string) => void;
+  // A session calling the pilot (or done), over the hints for a few seconds; a tap opens it.
+  alert?: { why: string; onOpen: () => void } | null;
+  // Sessions waiting on the pilot, and ones finished since last opened: a count beside the logo.
+  waiting?: { needs: number; done: number };
   onSettings: () => void;
   onCockpit: () => void;
   onHome: () => void;
@@ -62,7 +66,7 @@ function LiveModePill({ mode }: { mode: string | null }) {
 // One row, so the screens above get the height.
 export function StatusBar({
   isListening, isTranscribing, isStreaming, engineReady, projectPath, projectHostLabel,
-  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome, battery, game, onQuitGame,
+  mode, onCycleMode, liveMode, hintsRef, onSettings, onCockpit, onHome, battery, game, onQuitGame, alert, waiting,
 }: Props) {
   const [armed, setArmed] = useState(false);
   const quit = () => {
@@ -85,10 +89,15 @@ export function StatusBar({
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', color: '#ECECEC' }}>
           ANTHRO<span style={{ color: '#CC785C' }}>DECK</span>
         </span>
+        {/* Always there, so it fades in without moving the hints. */}
+        <Count n={(waiting?.needs ?? 0) + (waiting?.done ?? 0)} tone={waiting?.needs ? '#E0A040' : '#52A77C'} />
       </button>
 
       {/* The screen's hints (Home puts its legend here). */}
-      <div ref={hintsRef} data-bar-hints style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 20, fontSize: 15, color: '#8A8A8A', overflow: 'hidden', whiteSpace: 'nowrap' }} />
+      <div style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative', display: 'flex' }}>
+        <div ref={hintsRef} data-bar-hints style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 20, fontSize: 15, color: '#8A8A8A', overflow: 'hidden', whiteSpace: 'nowrap' }} />
+        {alert && <BarAlert key={alert.why} {...alert} />}
+      </div>
 
       {/* What Claude or the mic is doing: a fixed slot, so the buttons beside it never shift. */}
       <span style={{ width: 118, display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
@@ -120,6 +129,30 @@ export function StatusBar({
       <button onClick={onSettings} title="Settings (Menu)" style={{ ...chip, fontSize: 16, padding: '4px 10px' }}>⚙</button>
       {battery && <BatteryMeter {...battery} />}
     </div>
+  );
+}
+
+function Count({ n, tone }: { n: number; tone: string }) {
+  return (
+    <span title={`${n} waiting on you or finished`} style={{
+      width: 24, height: 20, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+      background: tone, color: '#141413', fontSize: 13, fontWeight: 700, opacity: n ? 1 : 0, transition: 'opacity 0.3s, background 0.3s',
+    }}>{n > 9 ? '9+' : n || ''}</span>
+  );
+}
+
+// In the bar because it's the one place always in sight: a session's claude.ai page covers the rest.
+function BarAlert({ why, onOpen }: { why: string; onOpen: () => void }) {
+  const tone = / needs you$/.test(why) ? '#E0A040' : '#52A77C';
+  return (
+    <button onClick={onOpen} style={{
+      position: 'absolute', inset: '5px 0', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', minWidth: 0,
+      background: '#1F1D19', border: `1px solid ${tone}`, borderRadius: 10, color: '#ECECEC', fontSize: 15, fontWeight: 600,
+      cursor: 'pointer', animation: 'ad-fade 0.3s ease-out both',
+    }}>
+      <span style={{ width: 9, height: 9, borderRadius: 5, background: tone, flexShrink: 0 }} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{why}</span>
+    </button>
   );
 }
 
