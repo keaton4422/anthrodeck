@@ -340,7 +340,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
   const turns = queue.turn.length + rc.idle.filter(theirTurn).length;
   const hour = new Date().getHours();
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const summary = catching && !needs ? 'Catching up with your sessions…' : [
+  // Just woken or launched, what's shown is from before: say so until the list is in.
+  const summary = catching ? 'Catching up with your sessions…' : [
     needs ? `${needs} waiting on you` : '',
     working ? `${working} humming along` : '',
     turns ? `${turns} ready for your next move` : '',
@@ -420,7 +421,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
-            <div style={{ fontSize: 16, color: needs ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
+            <div style={{ fontSize: 16, color: needs && !catching ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
           </div>
         </div>
       </div>
