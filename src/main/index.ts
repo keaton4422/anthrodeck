@@ -238,6 +238,7 @@ function page(): ClaudePage | null {
       onClose: () => win.webContents.send('claude:closed'),
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
       onTypingChanged: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:typing', on); },
+      onStage: (n) => { if (!win.isDestroyed()) win.webContents.send('claude:stage', n); },
       onTalk: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:talk', on); },
     });
     win.on('closed', () => { claudePage = null; });
@@ -282,6 +283,7 @@ ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
 // Dictated words for the open session's page: into its message box.
 ipcMain.handle('claude:insert', (_, text: unknown) => (typeof text === 'string' && text.trim() ? claudePage?.insert(text) ?? false : false));
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
+ipcMain.on('claude:bottom', () => claudePage?.bottom());
 ipcMain.on('claude:scroll', (_, dy: number) => claudePage?.scroll(Number(dy) || 0));
 ipcMain.handle('claude:box', async () => {
   const ok = (await claudePage?.focusBox()) ?? false;

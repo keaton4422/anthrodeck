@@ -24,7 +24,7 @@ interface Props {
   game?: { appid: string; name: string } | null;
   onQuitGame?: (appid: string) => void;
   // A session calling the pilot (or done), over the hints for a few seconds; a tap opens it.
-  alert?: { why: string; onOpen: () => void } | null;
+  alert?: { why: string; note?: boolean; onOpen: () => void } | null;
   // Sessions waiting on the pilot, and ones finished since last opened: a count beside the logo.
   waiting?: { needs: number; done: number };
   onSettings: () => void;
@@ -142,8 +142,8 @@ function Count({ n, tone }: { n: number; tone: string }) {
 }
 
 // In the bar because it's the one place always in sight: a session's claude.ai page covers the rest.
-function BarAlert({ why, onOpen }: { why: string; onOpen: () => void }) {
-  const tone = / needs you$/.test(why) ? '#E0A040' : '#52A77C';
+function BarAlert({ why, note, onOpen }: { why: string; note?: boolean; onOpen: () => void }) {
+  const tone = note ? '#8A8A8A' : / needs you$/.test(why) ? '#E0A040' : '#52A77C';
   return (
     <button onClick={onOpen} style={{
       position: 'absolute', inset: '5px 0', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', minWidth: 0,

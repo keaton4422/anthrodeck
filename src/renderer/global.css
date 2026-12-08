@@ -174,3 +174,7 @@ body { font-variant-numeric: tabular-nums; }
 @keyframes ad-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ad-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes ad-glow { 0%, 100% { filter: brightness(1.15); } 50% { filter: brightness(0.7); } }
+
+/* The loader between sessions: the terminal comes up, and zooms past as the page takes its place. */
+@keyframes ad-term-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes ad-term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.12); } }
