@@ -49,6 +49,13 @@ export function column(space: Rectangle): { bounds: Rectangle; zoom: number } {
   return { bounds: { ...space }, zoom: Math.max(1, space.width / WIDE) };
 }
 
+// Where a page loads out of sight: its full size, all but one column of pixels past the window's right
+// edge. Chromium gives a page wholly off screen (or hidden) no size and no frames: claude.ai then
+// takes half as long again to bring up a conversation, and lays it out in front of the pilot later.
+export function wings(b: Rectangle, winWidth: number): Rectangle {
+  return { ...b, x: winWidth - 1 };
+}
+
 // claude.ai sees an ordinary Chrome, not Electron: some sign-in pages refuse embedded browsers.
 export function plainUserAgent(ua: string): string {
   return ua.replace(/\s(Electron|anthrodeck|AnthroDeck)\/\S+/g, '');
@@ -526,7 +533,7 @@ export class ClaudePage {
       const url = wc.getURL();
       if (/\/code\/session_/.test(url)) {
         const finding = this.finding;
-        void Promise.all([this.tidy(wc), this.settle(wc, (n) => { if (finding === this.finding && !this.ready) this.deps.onStage?.(n); })])
+        void Promise.all([this.tidy(wc), this.settle(wc, (n) => { if (finding === this.finding && !this.ready && this.leaving !== finding) this.deps.onStage?.(n); })])
           .then(() => { if (finding === this.finding) this.reveal(); });
       }
       const t = this.target;
@@ -603,9 +610,7 @@ export class ClaudePage {
         const wc = view.webContents;
         wc.setAudioMuted(true);
         const { bounds, zoom } = column(this.space ?? { x: 0, y: 0, width: 1280, height: 690 });
-        // In the window but off its edge: a page outside any window has no size, and would lay
-        // itself out in front of the pilot the first time it's shown.
-        view.setBounds({ ...bounds, x: -bounds.width - 100 });
+        view.setBounds(wings(bounds, this.win.getContentBounds().width));
         this.win.contentView.addChildView(view);
         await wc.loadURL(known[ref]).catch(() => {});
         if (wc.isDestroyed()) continue;
@@ -681,7 +686,8 @@ export class ClaudePage {
     if (!v) return;
     const { bounds, zoom } = column(space);
     this.zoom = zoom;
-    v.setBounds(this.typing ? aboveKeyboard(bounds, this.win.getContentBounds().height) : bounds);
+    const win = this.win.getContentBounds();
+    v.setBounds(!this.ready ? wings(bounds, win.width) : this.typing ? aboveKeyboard(bounds, win.height) : bounds);
     v.webContents.setZoomFactor(zoom);
   }
 
@@ -756,7 +762,8 @@ export class ClaudePage {
     const v = this.view;
     if (!v || !this.win.contentView.children.includes(v)) return;
     const on = this.ready && !this.covered;
-    v.setVisible(on);
+    if (this.space) this.place(this.space);      // in its place, or in the wings until it's ready
+    v.setVisible(!this.covered);
     if (on) v.webContents.focus(); else this.win.webContents.focus();
   }
 

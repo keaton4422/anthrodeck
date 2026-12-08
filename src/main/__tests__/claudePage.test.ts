@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, WebContentsView: class {}, session: {} }));
-import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK, Settling, type PageLook } from '../claudePage';
+import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK, Settling, wings, type PageLook } from '../claudePage';
 
 const links = [
   { href: 'https://claude.ai/code/session_01AAA', text: 'Fix login\n2h ago' },
@@ -122,5 +122,11 @@ describe('when a loading page is shown', () => {
     const empty = new Settling();
     expect(empty.look(p({}), 0)).toBe(1);
     expect(empty.look(p({}), 6000)).toBe(3);
+  });
+});
+
+describe('a page loading out of sight', () => {
+  it('keeps its size, with one column of pixels in the window', () => {
+    expect(wings({ x: 0, y: 0, width: 1280, height: 752 }, 1280)).toEqual({ x: 1279, y: 0, width: 1280, height: 752 });
   });
 });
