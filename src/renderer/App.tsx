@@ -43,7 +43,7 @@ import { useProject } from './hooks/useProject';
 import { useTelemetry } from './hooks/useTelemetry';
 import { EngineSettingsPayload, PendingWrite, PendingQuestion, TeachRequest, type BesideState } from './types';
 import { setShown, setStarting, settlePad } from './lib/shown';
-import { MechBoot } from './components/MechBoot';
+import { StartUp } from './components/StartUp';
 
 
 const MILESTONE_TOAST: Record<string, string> = {
@@ -85,7 +85,7 @@ export default function App() {
   // Home is the launch screen; the chat takes over once a session is under way.
   const [showHome, setShowHome] = useState(true);
   const homeNav = useRef<HomeNav>(null);
-  // Starting up, after a launch or a sleep: the mech over Home until the sessions are in.
+  // Starting up, after a launch or a sleep: the cockpit coming on (StartUp.tsx) until the sessions are in.
   const [boot, setBoot] = useState<{ id: number; sleptMs: number | null } | null>({ id: 0, sleptMs: null });
   const [roster, setRoster] = useState<{ sessions: RcSession[]; ready: boolean }>({ sessions: [], ready: false });
   const onRoster = useCallback((sessions: RcSession[], ready: boolean) => setRoster({ sessions, ready }), []);
@@ -1152,7 +1152,7 @@ export default function App() {
       )}
 
       {/* The one bar, along the bottom (components/StatusBar.tsx). */}
-      {boot && homeUp && <MechBoot key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} onDone={endBoot} />}
+      {boot && homeUp && <StartUp key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} onDone={endBoot} />}
       <StatusBar
         isListening={dictationListening}
         isTranscribing={transcribing}

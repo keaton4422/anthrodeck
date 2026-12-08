@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   claudeNewTask: (env: string, bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('claude:new-task', env, bounds),
   claudeLearn: (sessions: { ref: string; name: string }[]) => ipcRenderer.send('claude:learn', sessions),
   claudePrewarm: (refs: string[]) => ipcRenderer.send('claude:prewarm', refs),
-  claudeDoing: () => ipcRenderer.invoke('claude:doing'),
+  claudeLooks: () => ipcRenderer.invoke('claude:looks'),
   claudePlace: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.send('claude:place', bounds),
   claudeHide: () => ipcRenderer.send('claude:hide'),
   claudeTypingDone: () => ipcRenderer.send('claude:typing-done'),

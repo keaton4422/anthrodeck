@@ -5,7 +5,7 @@ let shown = true;
 export const isShown = (): boolean => shown;
 export const setShown = (v: boolean): void => { shown = v; };
 
-// The start-up (components/MechBoot.tsx) reads the pad itself; nothing else acts on it meanwhile.
+// The start-up (components/StartUp.tsx) reads the pad itself; nothing else acts on it meanwhile.
 let starting = false;
 export const isStarting = (): boolean => starting;
 export const setStarting = (v: boolean): void => { starting = v; };

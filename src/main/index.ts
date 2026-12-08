@@ -273,11 +273,11 @@ ipcMain.on('claude:hide', () => {
   if (ref) liveEvents.emit('seen', ref);   // what finished while they watched isn't news on Home
   claudePage?.hide();
 });
-// Home's likeliest next sessions, loaded ahead out of sight; and what Claude is doing in the loaded ones.
+// Home's likeliest next sessions, loaded ahead out of sight; and how the loaded ones are going.
 ipcMain.on('claude:prewarm', (_, refs: unknown) => {
   if (Array.isArray(refs)) void page()?.prewarm(refs.filter((r): r is string => typeof r === 'string'));
 });
-ipcMain.handle('claude:doing', () => claudePage?.doing() ?? {});
+ipcMain.handle('claude:looks', () => claudePage?.looks() ?? {});
 // Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
 ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
 // Dictated words for the open session's page: into its message box.

@@ -1,273 +1,266 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { SessionLook } from '../types';
 import { C } from '../lib/ui';
-import { Glyph } from './Glyph';
-import { load, minutes, type Track } from '../lib/activity';
+import { lastBusyAt, minutes, spark, type Track } from '../lib/activity';
+import { activeCols, IDLE_COLS } from '../lib/briefing';
 
-// Home's other look: the cockpit of what's being built. Across the top the systems strip (load,
-// crew active, master caution); below, the annunciator panel with a backlit lamp for each session;
-// on the right the primary display for the focused one (a running clock, its load on a dial, what
-// it's doing, what it last said) and the engines, a dial for each session running. Along the
-// bottom the log. Same items and order as the board (Home.tsx); the pad moves across the lamps.
-// The numbers come from lib/activity.ts: Remote Control's busy/idle readings, kept for the hour.
+// Home's other look: the cockpit of what's being built. On the left every session that's active (asking,
+// working, finished and unopened), each on a tile that says how far along it is; the ones standing by
+// are a compact list under them. A tile grows into the room there is, and glides when a session
+// changes place. On the right, how the focused one is going: Claude's own checklist, what it's on, what
+// it last said, or what it's asking. All of it is read (main/sessionLook.ts, lib/activity.ts), none of
+// it is made up: where nothing is known yet, it says so.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
-export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track }
+export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
-// The instrument panel's columns (Home's pad moves across them).
-export const BRIEF_COLS = 3;
-const TONE: Record<Op, string> = { needs: C.amber, working: C.green, turn: C.clay, idle: '#6B6B6B', here: '#7FB3E0' };
-const WORD: Record<Op, string> = { needs: 'AWAITING ORDERS', working: 'IN PROGRESS', turn: 'REPORTING IN', idle: 'STANDING BY', here: 'ON THIS DECK' };
-const MARK: Record<Op, string> = { needs: '▲', working: '◆', turn: '●', idle: '○', here: '■' };
+const TONE: Record<Op, string> = { needs: C.amber, working: C.green, turn: C.clay, idle: '#7A7772', here: '#7FB3E0' };
+const WORD: Record<Op, string> = { needs: 'Needs You', working: 'Working', turn: 'Finished', idle: 'Standing By', here: 'On This Deck' };
 
 interface Props {
-  objectives: Objective[];
+  objectives: Objective[];      // active ones first (Home's order)
+  active: number;               // how many of them are
   sel: number | null;           // focused objective (null: the New session sheet has the pad)
   onPick: (i: number) => void;  // tapped: focus and open it
   calm: React.ReactNode;        // shown when there are none
 }
 
-export function HomeBriefing({ objectives, sel, onPick, calm }: Props) {
-  const focus = sel !== null ? objectives[sel] : objectives[0];
-  const now = useClock();
-  const alert = objectives.find((o) => o.op === 'needs');
+export function HomeBriefing({ objectives, active, sel, onPick, calm }: Props) {
+  const focusAt = sel !== null && sel < objectives.length ? sel : 0;
+  const focus = objectives[focusAt];
+  const box = useGlide(objectives.map((o) => `${o.key}${o.op === 'idle' ? '-' : '+'}`).join('|'));
+  useTick(1000);
+  if (!focus) return <Panel title="Sessions"><div style={{ padding: 18, color: C.dim, fontSize: 17, lineHeight: 1.5 }}>{calm}</div></Panel>;
+  const idle = objectives.slice(active);
+  // One row of tiles is as tall as it needs to be, and the list takes the rest; more rows, the other way round.
+  const few = active <= activeCols(active) && idle.length > 0;
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, position: 'relative' }}>
-      <Systems objectives={objectives} clock={now} />
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 400px)', gap: 12, position: 'relative' }}>
-        {/* A session asking for orders: a banner over the panel (over it, so nothing shifts). */}
-        {alert && <div style={{ position: 'absolute', left: 10, right: 420, zIndex: 3, top: 2, animation: 'ad-drop 0.3s ease-out both' }}><Alert o={alert} index={objectives.indexOf(alert)} /></div>}
-        {/* The annunciator panel: a backlit lamp for every session. */}
-        <Bezel title="ANNUNCIATOR" right={`${objectives.length} CIRCUITS`}>
-          {objectives.length === 0 ? <div style={{ padding: 14, color: C.dim, fontSize: 15 }}>{calm}</div> : (
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${BRIEF_COLS}, minmax(0, 1fr))`, gap: 6, overflowY: 'auto', padding: 10, alignContent: 'start' }}>
-              {objectives.map((o, i) => <Lamp key={o.key} o={o} focused={sel === i} index={i} onClick={() => onPick(i)} />)}
+    <div ref={box} style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 420px', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
+        <Panel title="Active" right={active ? String(active) : 'None'} grow={!few && active > 0} height={few && active ? 256 : undefined}>
+          {active === 0
+            ? <div style={{ padding: '14px 16px', fontSize: 16, color: C.dim }}>Nothing running. Pick one below to start it up.</div>
+            : (
+              <div style={{
+                flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'grid', gap: 12,
+                gridTemplateColumns: `repeat(${activeCols(active)}, minmax(0, 1fr))`, gridAutoRows: 'minmax(128px, 1fr)',
+              }}>
+                {objectives.slice(0, active).map((o, i) => <Tile key={o.key} o={o} focused={sel === i} roomy={active <= 4} onClick={() => onPick(i)} />)}
+              </div>
+            )}
+        </Panel>
+        {idle.length > 0 && (
+          <Panel title="Standing By" right={String(idle.length)} grow={few} height={few ? undefined : idle.length > IDLE_COLS ? 142 : 94}>
+            <div style={{ overflowY: 'auto', padding: 8, display: 'grid', gridTemplateColumns: `repeat(${IDLE_COLS}, minmax(0, 1fr))`, gap: 6, alignContent: 'start' }}>
+              {idle.map((o, i) => <Parked key={o.key} o={o} focused={sel === active + i} onClick={() => onPick(active + i)} />)}
             </div>
-          )}
-        </Bezel>
-
-        {/* The primary display, and the engines under it. */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
-          {focus ? <Primary o={focus} index={objectives.indexOf(focus)} /> : <Bezel title="PRIMARY" grow><div style={{ color: C.dim, padding: 12 }}>Nothing to show yet.</div></Bezel>}
-          <Engines objectives={objectives} />
-        </div>
+          </Panel>
+        )}
       </div>
-      <ShipLog objectives={objectives} />
+      <Readout key={focus.key} o={focus} />
     </div>
   );
 }
 
-function Bezel({ title, right, grow, children }: { title: string; right?: string; grow?: boolean; children: React.ReactNode }) {
+function Panel({ title, right, grow = true, height, children }: { title: string; right?: string; grow?: boolean; height?: number; children: React.ReactNode }) {
   return (
     <div style={{
-      position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: grow ? 1 : undefined,
-      border: '1px solid rgba(217,119,87,0.28)', borderRadius: 6,
-      background: 'linear-gradient(180deg, rgba(217,119,87,0.06), rgba(20,20,19,0.6) 40%), repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px)',
-      clipPath: 'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px))',
+      flex: grow ? 1 : undefined, height, flexShrink: grow ? 1 : 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: 10,
+      border: '1px solid rgba(217,119,87,0.24)', background: 'linear-gradient(180deg, rgba(217,119,87,0.05), rgba(20,20,19,0.55) 40%)',
     }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 10, padding: '7px 14px', fontFamily: MONO, fontSize: 12.5, letterSpacing: '0.2em',
-        color: C.clay, borderBottom: '1px solid rgba(217,119,87,0.22)', background: 'rgba(217,119,87,0.07)',
-      }}>
-        <span style={{ width: 6, height: 6, background: C.clay, display: 'inline-block' }} />
-        {title}
-        <span style={{ marginLeft: 'auto', color: C.dim, letterSpacing: '0.12em' }}>{right}</span>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', fontSize: 15, fontWeight: 600, color: C.clay, borderBottom: '1px solid rgba(217,119,87,0.18)' }}>
+        {title}<span style={{ marginLeft: 'auto', color: C.dim, fontWeight: 500 }}>{right}</span>
       </div>
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
+      {children}
     </div>
   );
 }
 
-// One session as an annunciator lamp: dark while idle; backlit green while working, amber and
-// flashing when it needs orders, warm when it's finished and waiting. The name is engraved in full.
-function Lamp({ o, focused, index, onClick }: { o: Objective; focused: boolean; index: number; onClick: () => void }) {
+function useFocusScroll(focused: boolean) {
   const el = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (focused) el.current?.scrollIntoView({ block: 'nearest' }); }, [focused]);
-  const lit = o.op !== 'idle';
-  const tone = TONE[o.op];
+  useEffect(() => { if (focused) el.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [focused]);
+  return el;
+}
+
+// How far along: "3 of 6", from Claude's checklist.
+function progress(o: Objective): { done: number; of: number; now: string | null } | null {
+  const steps = o.look?.steps ?? [];
+  if (!steps.length) return null;
+  return { done: steps.filter((s) => s.state === 'done').length, of: steps.length, now: steps.find((s) => s.state === 'now')?.text ?? null };
+}
+
+// The one line that says where it stands.
+function headline(o: Objective): string {
+  const l = o.look;
+  if (o.op === 'needs') return l?.question || o.line || 'Waiting for your answer';
+  if (o.op === 'working') return progress(o)?.now || l?.said || o.line || 'At work. Its latest shows here once its page is loaded.';
+  if (o.op === 'turn') return l?.question || l?.recap || l?.said || o.line || 'Done. Open it to see what it did.';
+  return o.line || o.meta || '';
+}
+
+function when(o: Objective): string {
+  if (o.op === 'working') return o.track?.busySince ? minutes(Date.now() - o.track.busySince) : '';
+  const at = o.track && lastBusyAt(o.track);
+  return at ? `${minutes(Date.now() - at)} ago` : '';
+}
+
+function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; roomy: boolean; onClick: () => void }) {
+  const el = useFocusScroll(focused);
+  const tone = TONE[o.op], p = progress(o);
   return (
-    <button ref={el} onClick={onClick} style={{
-      position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 3, minHeight: 66, padding: '8px 10px',
-      textAlign: 'center', cursor: 'pointer', font: 'inherit', borderRadius: 3,
-      background: lit ? `radial-gradient(ellipse at 50% 45%, ${tone}40, ${tone}12 70%), #121211` : 'linear-gradient(180deg, #151514, #101010)',
-      border: `1px solid ${lit ? `${tone}88` : '#262523'}`,
-      boxShadow: `inset 0 1px 0 rgba(255,255,255,0.04), inset 0 -2px 6px rgba(0,0,0,0.6)${lit ? `, 0 0 14px ${tone}30` : ''}`,
-      outline: focused ? `2px solid ${C.clay}` : 'none', outlineOffset: 3,
-      animation: o.op === 'needs' ? 'ad-glow 1.6s ease-in-out infinite' : o.op === 'working' ? 'ad-hum 3s ease-in-out infinite' : undefined,
-      transition: 'background 0.6s ease, border-color 0.6s ease, box-shadow 0.6s ease, color 0.6s ease',
+    <button ref={el} data-glide={o.key} onClick={onClick} style={{
+      position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6, minHeight: 0, padding: '12px 16px 14px 20px',
+      textAlign: 'left', font: 'inherit', color: C.text, cursor: 'pointer', borderRadius: 10,
+      background: `linear-gradient(100deg, ${tone}22, ${tone}08 55%), #141413`, border: `1px solid ${tone}55`,
+      outline: focused ? `3px solid ${C.clay}` : '3px solid transparent', outlineOffset: 1, transition: 'outline-color 0.15s, background 0.5s, border-color 0.5s',
     }}>
-      <span style={{ fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.2em', color: lit ? tone : '#4a4945' }}>
-        {String(index + 1).padStart(2, '0')} · {WORD[o.op]}{o.op === 'working' && o.track?.busySince ? ` · ${minutes(Date.now() - o.track.busySince).toUpperCase()}` : ''}
+      <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: tone, transition: 'background 0.5s', animation: o.op === 'needs' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }} />
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: tone }}>
+        {WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
+        {p && <span style={{ marginLeft: 'auto', color: C.text }}>{p.done} of {p.of}</span>}
       </span>
-      <span style={{
-        fontSize: 14, fontWeight: 700, lineHeight: 1.2, letterSpacing: '0.01em',
-        color: lit ? '#FFF6EC' : '#8C8A85', textShadow: lit ? `0 0 8px ${tone}` : '0 1px 0 rgba(0,0,0,0.8)',
-        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
-      }}>{o.name}</span>
+      <span style={{ fontSize: roomy ? 20 : 17, fontWeight: 700, lineHeight: 1.22, flexShrink: 0, display: '-webkit-box', WebkitLineClamp: roomy ? 2 : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{o.name}</span>
+      <span style={{ fontSize: 15, lineHeight: 1.4, color: o.op === 'needs' ? C.text : '#B5B1AA', minHeight: 0, display: '-webkit-box', WebkitLineClamp: roomy ? (p ? 1 : 3) : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', flexShrink: 0, fontWeight: p ? 600 : 400 }}>{headline(o)}</span>
+      {roomy && p && o.look?.said && <span style={{ fontSize: 14.5, lineHeight: 1.4, color: C.dim, minHeight: 0, ...lines(2) }}>{o.look.said}</span>}
+      <span style={{ marginTop: 'auto', flexShrink: 0 }}>{p ? <Steps done={p.done} of={p.of} working={o.op === 'working'} tone={tone} /> : <Hour track={o.track} tone={tone} height={10} />}</span>
     </button>
   );
 }
 
-// Across the top: the ship's systems at a glance.
-function Systems({ objectives, clock }: { objectives: Objective[]; clock: string }) {
-  const working = objectives.filter((o) => o.op === 'working').length;
-  const needs = objectives.filter((o) => o.op === 'needs').length;
-  const tracks = objectives.map((o) => o.track).filter((t): t is Track => !!t && t.samples.length > 0);
-  const loads = tracks.map((t) => load(t) ?? 0);
-  const reactor = loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : objectives.length ? working / objectives.length : 0;
-  const turns = tracks.reduce((n, t) => n + t.turns.length, 0);
-  const since = tracks.reduce((m, t) => Math.min(m, t.samples[0]?.at ?? m), Date.now());
-  const cells: { k: string; v: string; tone: string; meter?: number; blink?: boolean }[] = [
-    { k: 'REACTOR', v: `${Math.round(reactor * 100)}%`, tone: C.green, meter: reactor },
-    { k: 'CREW ACTIVE', v: `${working}/${objectives.length}`, tone: working ? C.green : C.dim, meter: objectives.length ? working / objectives.length : 0 },
-    { k: needs ? 'MASTER CAUTION' : 'ALERTS', v: needs ? `${needs} NEED ORDERS` : 'CLEAR', tone: needs ? C.amber : C.green, blink: needs > 0 },
-    { k: 'TURNS · HOUR', v: String(turns), tone: C.clay },
-    { k: 'ON WATCH', v: minutes(Date.now() - since), tone: C.dim },
-    { k: 'SHIP TIME', v: clock, tone: C.dim },
-  ];
+function Parked({ o, focused, onClick }: { o: Objective; focused: boolean; onClick: () => void }) {
+  const el = useFocusScroll(focused);
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cells.length}, 1fr)`, gap: 8 }}>
-      {cells.map((c) => (
-        <div key={c.k} style={{
-          border: `1px solid ${c.blink ? 'rgba(217,163,91,0.6)' : 'rgba(217,119,87,0.22)'}`, borderRadius: 4, padding: '6px 10px',
-          background: 'linear-gradient(180deg, rgba(217,119,87,0.07), rgba(20,20,19,0.5))',
-          animation: c.blink ? 'breathe 1.2s ease-in-out infinite' : undefined,
-        }}>
-          <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.18em', color: C.dim }}>{c.k}</div>
-          <div style={{ fontFamily: MONO, fontSize: 19, color: c.tone, marginTop: 1 }}>{c.v}</div>
-          {c.meter !== undefined && (
-            <div style={{ height: 3, marginTop: 4, background: 'rgba(255,255,255,0.06)' }}>
-              <div style={{ width: `${Math.round(c.meter * 100)}%`, height: '100%', background: c.tone, transition: 'width 0.8s' }} />
-            </div>
-          )}
-        </div>
+    <button ref={el} data-glide={o.key} onClick={onClick} style={{
+      display: 'flex', alignItems: 'center', height: 36, padding: '0 12px', font: 'inherit', fontSize: 14.5, cursor: 'pointer', borderRadius: 7, textAlign: 'left',
+      color: focused ? C.text : '#9C9992', background: focused ? C.clayBg : 'rgba(255,255,255,0.025)', border: '1px solid transparent',
+      outline: focused ? `2px solid ${C.clay}` : '2px solid transparent', outlineOffset: -1, transition: 'outline-color 0.15s, background 0.15s, color 0.15s',
+    }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span></button>
+  );
+}
+
+// One segment for each step of the checklist: filled when done, moving on the one it's on.
+function Steps({ done, of, working, tone }: { done: number; of: number; working: boolean; tone: string }) {
+  return (
+    <span style={{ display: 'flex', gap: 4 }}>
+      {Array.from({ length: of }, (_, i) => (
+        <span key={i} style={{
+          flex: 1, height: 10, borderRadius: 3, background: i < done ? tone : i === done && working ? `${tone}66` : 'rgba(255,255,255,0.08)', transition: 'background 0.5s',
+          animation: i === done && working ? 'ad-wait 1.6s ease-in-out infinite' : undefined,
+        }} />
       ))}
-    </div>
+    </span>
   );
 }
 
-// A station asking for orders: across the bridge, until answered.
-function Alert({ o, index }: { o: Objective; index: number }) {
+// The past hour, left to right: filled where it was working, empty where it wasn't, dotted where the
+// Deck wasn't watching.
+function Hour({ track, tone, height }: { track?: Track; tone: string; height: number }) {
+  const slots = track ? spark(track, Date.now(), 30) : Array<null>(30).fill(null);
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: 12, padding: '7px 14px', borderRadius: 4, fontFamily: MONO, fontSize: 13.5,
-      letterSpacing: '0.12em', color: '#141413', background: `repeating-linear-gradient(135deg, ${C.amber} 0 14px, #c8913f 14px 28px)`,
-      animation: 'breathe 1.4s ease-in-out infinite',
-    }}>
-      <span style={{ fontWeight: 800 }}>⚠ STATION {String(index + 1).padStart(2, '0')} REQUESTS ORDERS</span>
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.04em' }}>{o.name}{o.line ? ` · ${o.line}` : ''}</span>
-    </div>
+    <span style={{ display: 'flex', gap: 2, height, alignItems: 'center' }}>
+      {slots.map((v, i) => <span key={i} style={{ flex: 1, borderRadius: 2, height: v === null ? 2 : '100%', background: v ? tone : 'rgba(255,255,255,0.09)', opacity: v ? 0.45 + v * 0.55 : 1 }} />)}
+    </span>
   );
 }
 
-// Along the bottom: the ship's log, newest first: who started work and who finished, this hour.
-function ShipLog({ objectives }: { objectives: Objective[] }) {
-  const events: { at: number; text: string; tone: string }[] = [];
-  objectives.forEach((o, i) => {
-    const id = `ST-${String(i + 1).padStart(2, '0')}`;
-    if (o.track?.busySince) events.push({ at: o.track.busySince, text: `${id} ${o.name} · engaged`, tone: C.green });
-    for (const t of o.track?.turns ?? []) events.push({ at: t, text: `${id} ${o.name} · turn complete`, tone: C.clay });
-    if (o.op === 'needs') events.push({ at: Date.now(), text: `${id} ${o.name} · requests orders`, tone: C.amber });
-  });
-  events.sort((a, b) => b.at - a.at);
-  const fmt = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+// How the focused session is going.
+function Readout({ o }: { o: Objective }) {
+  const tone = TONE[o.op], l = o.look, p = progress(o), t = when(o);
+  const state = o.op === 'needs' ? 'Waiting for your answer' : o.op === 'working' ? (t ? `Working for ${t}` : 'Working now')
+    : o.op === 'turn' ? (t ? `Finished ${t}` : 'Finished') : o.op === 'here' ? 'Open on this Deck' : t ? `Last worked ${t}` : 'Standing by';
+  const text = l?.recap || l?.said || o.line || '';
+  const quiet = !l && o.key.startsWith('rc-');
+  const turns = o.track?.turns.length ?? 0;
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', gap: 22, overflow: 'hidden', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12.5,
-      padding: '6px 12px', border: '1px solid rgba(217,119,87,0.2)', borderRadius: 4, background: 'rgba(20,20,19,0.6)', color: C.dim,
+      minHeight: 0, display: 'flex', flexDirection: 'column', gap: 14, padding: '16px 20px', overflow: 'hidden', borderRadius: 10,
+      background: `radial-gradient(ellipse at 50% 0%, ${tone}1f, transparent 60%), #111110`, border: `1px solid ${tone}44`, animation: 'ad-fade 0.2s ease-out both',
     }}>
-      <span style={{ color: C.clay, letterSpacing: '0.2em' }}>LOG</span>
-      {events.length === 0 ? <span>Quiet on the bridge. Events appear as stations engage and report in.</span>
-        : events.slice(0, 6).map((e, i) => (
-          <span key={i} style={{ opacity: 1 - i * 0.13 }}>
-            <span style={{ color: C.faint }}>{fmt(e.at)}</span> <span style={{ color: e.tone }}>{e.text}</span>
-          </span>
-        ))}
-    </div>
-  );
-}
-
-// The primary display: the focused session on a screen of its own: what it is, how long it's been
-// at it (a clock that runs), its load over the hour on a dial, what it's doing, what it last said.
-function Primary({ o, index }: { o: Objective; index: number }) {
-  const tone = TONE[o.op];
-  const [, tick] = useState(0);
-  useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(id); }, []);
-  const since = o.op === 'working' ? o.track?.busySince ?? null : null;
-  const el = since ? Math.floor((Date.now() - since) / 1000) : null;
-  const clock = el === null ? '--:--' : `${String(Math.floor(el / 60)).padStart(2, '0')}:${String(el % 60).padStart(2, '0')}`;
-  const l = o.track ? load(o.track) ?? 0 : 0;
-  const text = o.line ?? (o.op === 'working' ? 'Claude is on it. No report yet.' : o.op === 'idle' ? 'Standing by for orders.' : 'No transmission.');
-  const doing = o.op === 'working' ? o.meta?.replace(/^now: /, '') ?? 'Working' : null;
-  return (
-    <div style={{
-      flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', borderRadius: 10, padding: '14px 16px',
-      background: 'radial-gradient(ellipse at 50% 30%, #13201a, #0b0f0d 75%)', border: '3px solid #22211f',
-      boxShadow: 'inset 0 0 30px rgba(0,0,0,0.8), 0 0 0 1px #3a3936', display: 'flex', flexDirection: 'column', gap: 8,
-    }}>
-      <span style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 3px)' }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: MONO, fontSize: 11, letterSpacing: '0.2em', color: tone }}>
-        <span>PRIMARY · STATION {String(index + 1).padStart(2, '0')}</span><span>{MARK[o.op]} {WORD[o.op]}</span>
+      <div style={{ flexShrink: 0 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: tone }}>{state}</div>
+        <div style={{ fontSize: 22, fontWeight: 700, color: C.text, lineHeight: 1.22, marginTop: 3, ...lines(2) }}>{o.name}</div>
+        {/* Keeps its line when there's nothing on it, so the rest doesn't move. */}
+        <div style={{ fontFamily: MONO, fontSize: 13.5, height: 20, marginTop: 5, color: C.green, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.op === 'working' ? l?.doing : ''}</div>
       </div>
-      <div style={{ fontSize: 20, fontWeight: 700, color: '#EAF5EE', lineHeight: 1.2 }}>{o.name}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-        <Dial value={l} tone={tone} size={104} label="LOAD · HOUR" />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.2em', color: C.dim }}>ELAPSED</span>
-          <span style={{ fontFamily: MONO, fontSize: 38, color: since ? C.green : '#3d4a43', textShadow: since ? `0 0 12px ${C.green}88` : 'none', lineHeight: 1 }}>{clock}</span>
-          <span style={{ fontFamily: MONO, fontSize: 11, color: C.dim, letterSpacing: '0.1em' }}>TURNS · HOUR {o.track?.turns.length ?? 0}</span>
+      {l?.question && (
+        <div style={{ flexShrink: 0, padding: '12px 14px', borderRadius: 9, background: `${C.amber}18`, border: `1px solid ${C.amber}55` }}>
+          <div style={{ fontSize: 17, fontWeight: 600, color: C.text, lineHeight: 1.35, ...lines(3) }}>{l.question}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>{l.options.map((x) => <span key={x} style={{ fontSize: 14, color: C.text, padding: '4px 10px', borderRadius: 7, background: 'rgba(255,255,255,0.09)' }}>{x}</span>)}</div>
         </div>
-      </div>
-      {/* Always there (empty when idle), so the display keeps its shape as work starts and stops. */}
-      <div style={{ height: 20, fontFamily: MONO, fontSize: 13.5, color: C.green, textShadow: `0 0 6px ${C.green}66`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: doing ? 1 : 0, transition: 'opacity 0.4s' }}>› {doing ?? ''}<span style={{ animation: 'blink 1s step-end infinite' }}>▌</span></div>
-      <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: '0.2em', color: tone }}>▸ LAST TRANSMISSION</div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: MONO, fontSize: 13, lineHeight: 1.55, color: '#C9D6CE', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical' }}>{text}</div>
-      <div style={{ fontFamily: MONO, fontSize: 12.5, letterSpacing: '0.16em', color: C.clay }}><Glyph b="A" /> ENGAGE</div>
-    </div>
-  );
-}
-
-// An analog dial: a needle across a 240° arc, the arc lit up to the value.
-function Dial({ value, tone, size, label }: { value: number; tone: string; size: number; label?: string }) {
-  const r = size / 2 - 8, cx = size / 2, cy = size / 2;
-  const a0 = 150, sweep = 240, a = a0 + sweep * Math.max(0, Math.min(1, value));
-  const pt = (deg: number, rr = r) => [cx + rr * Math.cos((deg * Math.PI) / 180), cy + rr * Math.sin((deg * Math.PI) / 180)];
-  const arc = (from: number, to: number) => { const [x1, y1] = pt(from), [x2, y2] = pt(to); return `M${x1} ${y1} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`; };
-  const [nx, ny] = pt(a, r - 6);
-  return (
-    <svg width={size} height={size} style={{ flexShrink: 0 }}>
-      <circle cx={cx} cy={cy} r={r + 5} fill="#0d0d0c" stroke="#2a2927" strokeWidth={2} />
-      <path d={arc(a0, a0 + sweep)} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={5} strokeLinecap="round" />
-      {value > 0.005 && <path d={arc(a0, a)} fill="none" stroke={tone} strokeWidth={5} strokeLinecap="round" style={{ filter: `drop-shadow(0 0 4px ${tone})` }} />}
-      {[0, 0.25, 0.5, 0.75, 1].map((t) => { const [x1, y1] = pt(a0 + sweep * t, r - 9), [x2, y2] = pt(a0 + sweep * t, r - 14); return <line key={t} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#5a5955" strokeWidth={1.5} />; })}
-      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="#F2EEE6" strokeWidth={2} strokeLinecap="round" style={{ transition: 'all 0.8s' }} />
-      <circle cx={cx} cy={cy} r={4} fill={tone} />
-      <text x={cx} y={cy + r * 0.62} textAnchor="middle" fontFamily={MONO} fontSize={size * 0.15} fill="#EDEDED">{Math.round(value * 100)}%</text>
-      {label && <text x={cx} y={cy + r * 0.62 + size * 0.12} textAnchor="middle" fontFamily={MONO} fontSize={size * 0.075} letterSpacing="1" fill={C.dim}>{label}</text>}
-    </svg>
-  );
-}
-
-// The engines: a small dial for each session running now, how hard it's been working this hour.
-function Engines({ objectives }: { objectives: Objective[] }) {
-  const running = objectives.filter((o) => o.op === 'working').slice(0, 4);
-  return (
-    <Bezel title="ENGINES" right={`${running.length} RUNNING`}>
-      <div style={{ display: 'flex', gap: 10, padding: '8px 10px', minHeight: 96, alignItems: 'center' }}>
-        {running.length === 0 ? <span style={{ color: C.faint, fontFamily: MONO, fontSize: 12 }}>ALL ENGINES IDLE</span>
-          : running.map((o) => (
-            <div key={o.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: 84 }}>
-              <Dial value={o.track ? load(o.track) ?? 0 : 0} tone={C.green} size={64} />
-              <span style={{ fontSize: 11, color: C.text, width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
+      )}
+      {p && (
+        <div style={{ flexShrink: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Label right={`${p.done} of ${p.of} Done`}>Progress</Label>
+          {around(l!.steps, 7).map((s) => (
+            <div key={s.text} style={{ display: 'flex', gap: 10, fontSize: 15.5, lineHeight: '27px', color: s.state === 'now' ? C.text : s.state === 'done' ? C.dim : '#A6A29B' }}>
+              <span style={{ width: 16, textAlign: 'center', color: s.state === 'done' ? C.green : s.state === 'now' ? C.clay : C.faint, animation: s.state === 'now' && o.op === 'working' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }}>{s.state === 'done' ? '✓' : s.state === 'now' ? '●' : '○'}</span>
+              <span style={{ flex: 1, minWidth: 0, fontWeight: s.state === 'now' ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.text}</span>
             </div>
           ))}
-      </div>
-    </Bezel>
+        </div>
+      )}
+      {(text || quiet) && (
+        <div style={{ flexShrink: 0 }}>
+          <Label>{l?.recap ? 'Where It Stands' : 'Latest From Claude'}</Label>
+          <div style={{ fontSize: 15.5, lineHeight: 1.48, color: text ? '#D6D2CA' : C.dim, ...lines(p ? 4 : 7) }}>{text || 'Getting its latest…'}</div>
+        </div>
+      )}
+      {l?.asked && (
+        <div style={{ flexShrink: 0 }}>
+          <Label>You Asked</Label>
+          <div style={{ fontSize: 15, lineHeight: 1.45, color: C.dim, ...lines(2) }}>{l.asked}</div>
+        </div>
+      )}
+      {o.track && (
+        <div style={{ marginTop: 'auto', flexShrink: 0 }}>
+          <Label right={turns ? `${turns} ${turns === 1 ? 'Turn' : 'Turns'} Finished` : undefined}>Past Hour</Label>
+          <Hour track={o.track} tone={tone} height={22} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: C.faint, marginTop: 4 }}><span>1h Ago</span><span>Now</span></div>
+        </div>
+      )}
+    </div>
   );
 }
 
-function useClock(): string {
-  const [t, setT] = useState(() => new Date());
-  useEffect(() => { const id = window.setInterval(() => setT(new Date()), 1000); return () => window.clearInterval(id); }, []);
-  return t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const lines = (n: number): React.CSSProperties => ({ display: '-webkit-box', WebkitLineClamp: n, WebkitBoxOrient: 'vertical', overflow: 'hidden' });
+
+function Label({ right, children }: { right?: string; children: React.ReactNode }) {
+  return <div style={{ display: 'flex', fontSize: 13.5, fontWeight: 600, color: C.dim, marginBottom: 5 }}>{children}<span style={{ marginLeft: 'auto', color: C.text }}>{right}</span></div>;
+}
+
+// `n` of the steps, round the one it's on.
+function around<T extends { state: string }>(steps: T[], n: number): T[] {
+  if (steps.length <= n) return steps;
+  const at = steps.findIndex((s) => s.state !== 'done');
+  const from = Math.max(0, Math.min(steps.length - n, (at < 0 ? steps.length : at) - 2));
+  return steps.slice(from, from + n);
+}
+
+function useTick(ms: number): void {
+  const [, set] = useState(0);
+  useEffect(() => { const id = window.setInterval(() => set((n) => n + 1), ms); return () => window.clearInterval(id); }, [ms]);
+}
+
+// When the sessions change place (`order`), each glides from where it was instead of jumping.
+function useGlide(order: string) {
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef(new Map<string, DOMRect>());
+  const before = useRef(order);
+  useLayoutEffect(() => {
+    const now = new Map<string, DOMRect>();
+    const moved = before.current !== order;
+    before.current = order;
+    box.current?.querySelectorAll<HTMLElement>('[data-glide]').forEach((el) => {
+      const key = el.dataset.glide!, r = el.getBoundingClientRect(), o = was.current.get(key);
+      now.set(key, r);
+      if (!moved) return;
+      if (!o) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+      else if (Math.abs(o.left - r.left) > 2 || Math.abs(o.top - r.top) > 2) {
+        el.animate([{ transform: `translate(${o.left - r.left}px, ${o.top - r.top}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+      }
+    });
+    was.current = now;
+  });
+  return box;
 }

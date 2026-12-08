@@ -12,10 +12,11 @@ import type { BesideState } from '../main/beside';
 import type { SteamGame } from '../main/steamGames';
 import type { ProjectActivity } from '../main/activity';
 import type { RcSession, RcEntry } from '../main/rcSessions';
+import type { SessionLook } from '../main/sessionLook';
 
 // Which computer something is on: this one, or the remote computer set up in Settings.
 export type Machine = 'local' | 'remote';
-export type { RemoteTarget, LiveSession, LiveEntry, LiveTail, LiveSent, PlanUsage, Commit, BesideState, ProjectActivity, RcSession, RcEntry, SteamGame };
+export type { RemoteTarget, LiveSession, LiveEntry, LiveTail, LiveSent, PlanUsage, Commit, BesideState, ProjectActivity, RcSession, RcEntry, SteamGame, SessionLook };
 
 // The remote computer's live sessions, as the Deck sees them (null: no remote computer set up).
 export type LiveStatus = (LiveLinkStatus & { label: string; via?: 'ssh' | 'rc' }) | null;
@@ -225,7 +226,7 @@ declare global {
       claudeNewTask: (env: string, bounds: Bounds) => Promise<void>;
       claudeLearn: (sessions: { ref: string; name: string }[]) => void;
       claudePrewarm: (refs: string[]) => void;           // load these sessions' pages ahead, out of sight
-      claudeDoing: () => Promise<Record<string, string>>; // what Claude is doing in each loaded session
+      claudeLooks: () => Promise<Record<string, SessionLook>>; // how each loaded session is going
       claudePlace: (bounds: Bounds) => void;
       claudeHide: () => void;
       claudeTypingDone: () => void;

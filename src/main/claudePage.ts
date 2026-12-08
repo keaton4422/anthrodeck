@@ -9,6 +9,7 @@
 
 import { BrowserWindow, WebContentsView, session, type Rectangle, type WebContents } from 'electron';
 import { runLogin, type Login } from './claudeLogin';
+import { parseLook, type RawLook, type SessionLook } from './sessionLook';
 
 export const CLAUDE_CODE_URL = 'https://claude.ai/code';
 export const SIGN_IN_URL = 'https://claude.ai/login';
@@ -153,6 +154,24 @@ const DOING_JS = `(() => {
   const tokens = parts.find((t) => /tokens?$/i.test(t));
   const what = parts.find((t) => t !== time && t !== tokens && !/^(running|working|busy)$/i.test(t));
   return [what || 'Working', time, tokens].filter(Boolean).join(' · ').slice(0, 140);
+})()`;
+// The rest of how it's going (main/sessionLook.ts): the pilot's last message, what Claude said since,
+// and what claude.ai keeps under the last message: its checklist, or a question with its answers.
+const LOOK_JS = `(() => {
+  const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+  const root = document.querySelector('[data-testid="transcript-rows"]');
+  const all = root ? [...root.querySelectorAll('[data-testid="user-message"], [data-testid="assistant-message"]')] : [];
+  const at = all.findLastIndex((e) => e.dataset.testid === 'user-message');
+  const off = (e) => !!e.closest('.sr-only, [aria-hidden="true"], button, pre, table, figure');
+  const user = at >= 0 ? all[at] : null;
+  const asked = user ? clean([...user.querySelectorAll('p')].filter((p) => !off(p)).map((p) => p.textContent).join(' ') || user.innerText.replace(/^You said:[^\\n]*\\n/, '')) : '';
+  const said = all.slice(at + 1).slice(-6)
+    .flatMap((m) => [...m.querySelectorAll('p, li')].filter((p) => !off(p) && !p.parentElement.closest('li, p')).map((p) => clean(p.textContent))).slice(-6);
+  const tail = document.querySelector('[data-testid="transcript-tail-slot"]');
+  return {
+    doing: ${DOING_JS}, asked: asked.slice(0, 600), said: said.map((t) => t.slice(0, 900)), tail: tail ? tail.innerText.slice(0, 4000) : '',
+    chips: [...document.querySelectorAll('[data-testid="next-step-chip"]')].map((b) => clean(b.innerText)).filter(Boolean),
+  };
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
@@ -403,7 +422,7 @@ const ARROWS: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Arrow
 // Session pages kept alive in the background besides the one open (each a full claude.ai page).
 const PARKED_MAX = 4;
 // Of those, how many Home may load ahead for the sessions most likely opened next.
-const WARM_MAX = 3;
+const WARM_MAX = 4;
 
 // Steam's keyboard covers about this much of the bottom of the screen in Game Mode. While it's up
 // the page is drawn above it, so the box being typed in stays in sight.
@@ -464,6 +483,7 @@ export class ClaudePage {
   // (most recent last): going back to one shows it at once, already up to date.
   private viewRef: string | null = null;
   private warming = false;
+  private wanted: string[] = [];
   private parked = new Map<string, WebContentsView>();
   private space: Rectangle | null = null;
   private envs: { names: string[]; at: number } | null = null;
@@ -599,13 +619,20 @@ export class ClaudePage {
   // Load ahead, out of sight, the pages of the sessions the pilot is likely to open next (Home's
   // order: what needs them, then what's running), so opening one is instant. A few at most.
   async prewarm(refs: string[]): Promise<void> {
+    this.wanted = refs;
     if (this.warming || !(await this.signedIn())) return;
     this.warming = true;
     try {
-      const known = this.deps.remembered();
-      const want = refs.filter((r) => r && known[r] && r !== this.viewRef).slice(0, WARM_MAX);
-      for (const ref of want) {
-        if (this.parked.has(ref) || ref === this.viewRef) continue;
+      // One at a time, going by what's wanted now each time: the pilot may have moved on meanwhile.
+      const tried = new Set<string>();
+      for (;;) {
+        const known = this.deps.remembered();
+        const want = this.wanted.filter((r) => r && known[r] && r !== this.viewRef).slice(0, WARM_MAX);
+        // The ones still wanted are the last to be closed for room.
+        for (const r of [...want].reverse()) { const v = this.parked.get(r); if (v) { this.parked.delete(r); this.parked.set(r, v); } }
+        const ref = want.find((r) => !this.parked.has(r) && !tried.has(r));
+        if (!ref) break;
+        tried.add(ref);
         const view = this.make();
         const wc = view.webContents;
         wc.setAudioMuted(true);
@@ -630,15 +657,15 @@ export class ClaudePage {
     return this.view && this.viewRef && this.ready && !this.covered && this.win.contentView.children.includes(this.view) ? this.viewRef : null;
   }
 
-  // What Claude is doing right now in each session whose page is loaded (current or kept).
-  async doing(): Promise<Record<string, string>> {
+  // How each session whose page is loaded (current or kept) is going right now.
+  async looks(): Promise<Record<string, SessionLook>> {
     const pages: [string, WebContentsView][] = [...this.parked.entries()];
     if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);
-    const out: Record<string, string> = {};
+    const out: Record<string, SessionLook> = {};
     await Promise.all(pages.map(async ([ref, v]) => {
       if (v.webContents.isDestroyed()) return;
-      const text = await v.webContents.executeJavaScript(DOING_JS).catch(() => '') as string;
-      if (text) out[ref] = text;
+      const raw = await v.webContents.executeJavaScript(LOOK_JS).catch(() => null) as RawLook | null;
+      if (raw) out[ref] = parseLook(raw);
     }));
     return out;
   }
