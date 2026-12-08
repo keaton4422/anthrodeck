@@ -121,7 +121,8 @@ describe('when a loading page is shown', () => {
     expect(at).toBeLessThanOrEqual(2600);
     const empty = new Settling();
     expect(empty.look(p({}), 0)).toBe(1);
-    expect(empty.look(p({}), 6000)).toBe(3);
+    expect(empty.look(p({}), 6000)).toBe(1);   // a slow start
+    expect(empty.look(p({}), 12_000)).toBe(3);
   });
 });
 

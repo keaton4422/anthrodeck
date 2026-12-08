@@ -110,7 +110,7 @@ const SETTLED_JS = `(() => {
   const rows = document.querySelector('[data-testid="transcript-rows"]');
   return {
     box: any('textarea, [contenteditable="true"]'),
-    ghost: any('[class*="h-[1em]"][class*="bg-fill-gh"], [class*="skeleton"], [data-testid="pending-nav-scrim"], [data-testid="pending-nav-frame"]'),
+    ghost: any('[class*="h-[1em]"][class*="bg-fill-gh"], [class*="skeleton"], [data-testid="pending-nav-scrim"]'),
     msgs: [...document.querySelectorAll('${MESSAGES}')].filter((e) => !e.__adOld).length,
     height: (rows || scroller || document.body).scrollHeight,
   };
@@ -126,7 +126,7 @@ const LOOK_EVERY_QUICK_MS = 100;  // in a claude.ai already running, a conversat
 const ROUTE_MS = 1500;            // a running page answers at once; one that doesn't starts over
 const ROUTED_MS = 5000;           // nothing of the new session by then: start over
 const MOVING_MS = 2500;
-const EMPTY_MS = 6000;
+const EMPTY_MS = 12_000;          // a slow start can have its box up this long before the messages
 export class Settling {
   private firstAt: number | null = null;
   private emptyAt: number | null = null;
