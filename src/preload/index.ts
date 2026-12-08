@@ -61,11 +61,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('claude:talk', h);
     return () => { ipcRenderer.removeListener('claude:talk', h); };
   },
+  onClaudeStage: (cb: (stage: number) => void) => {
+    const h = (_: unknown, stage: number) => cb(stage);
+    ipcRenderer.on('claude:stage', h);
+    return () => { ipcRenderer.removeListener('claude:stage', h); };
+  },
   onClaudeTyping: (cb: (on: boolean) => void) => {
     const h = (_: unknown, on: boolean) => cb(on);
     ipcRenderer.on('claude:typing', h);
     return () => { ipcRenderer.removeListener('claude:typing', h); };
   },
+  claudeBottom: () => ipcRenderer.send('claude:bottom'),
   claudeShown: (shown: boolean) => ipcRenderer.send('claude:shown', shown),
   claudeScroll: (dy: number) => ipcRenderer.send('claude:scroll', dy),
   claudeBox: () => ipcRenderer.invoke('claude:box'),

@@ -29,7 +29,12 @@ interface Props {
 export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
   const spot = useRef<HTMLDivElement>(null);
 
+  // How far the page has got (main/claudePage.ts): the loader's steps follow it, and 3 sends it off.
+  const [stage, setStage] = useState(0);
+  useEffect(() => window.electronAPI.onClaudeStage(setStage), []);
+
   useEffect(() => {
+    setStage(0);
     const el = spot.current;
     if (!el) return;
     const rect = () => {
@@ -50,13 +55,14 @@ export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
   useEffect(() => window.electronAPI.onClaudeTyping(setTyping), []);
 
   return (
-    <div className="ad-screen" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    // Fades without moving: main puts the page where this is measured to be.
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', animation: 'ad-fade 0.2s ease-out both' }}>
       {/* Its buttons, in the bottom bar with everyone else's. */}
       {hintsSlot && createPortal(<>
-        <span style={{ color: C.text, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.name}</span>
+        <span style={{ color: C.text, maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.name}</span>
         {session.ref || session.env ? <>
-          <BarHint b="D-pad" label="Scroll · Buttons" />
-          <BarHint b="A" label="Select" />
+          <BarHint b="D-pad" label="Scroll · Hold ↓ for Latest" />
+          <BarHint b="A" label="Select · Send" />
           <BarHint b="X" label="Type" onPress={() => void window.electronAPI.claudeBox()} />
           <BarHint b="L2" label="Talk" />
         </> : null}
@@ -65,9 +71,9 @@ export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
         {session.ref
-          ? <TermLoader command={`claude open "${session.name}"`} steps={['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
+          ? <TermLoader key={session.ref} stage={stage} command={`claude open "${session.name}"`} steps={['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
           : session.env
-            ? <TermLoader command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
+            ? <TermLoader key={session.env} leaving={stage === 3} command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
             : null}
         {typing && <KeyboardGone onTap={() => window.electronAPI.claudeTypingDone()} />}
       </div>

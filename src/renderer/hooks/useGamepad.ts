@@ -18,6 +18,7 @@ interface GamepadActions {
   onR2Press?: (modifier: boolean) => void;
   onDpadUp?: () => void;
   onDpadDown?: () => void;
+  onDpadDownHeld?: () => void;   // once, half a second into holding it
   onDpadLeft?: () => void;
   onDpadRight?: () => void;
   onL3Press?: () => void;
@@ -75,6 +76,7 @@ export function useGamepad(actions: GamepadActions) {
 
   // D-pad hold state per direction, for hold-to-repeat.
   const holdRef = useRef<Record<number, HoldState | null>>({});
+  const downRef = useRef<number | null>(null);   // when D-pad down's hold counts (Infinity: it has)
   const stickRef = useRef<Record<number, boolean>>({});
 
   useEffect(() => {
@@ -121,6 +123,10 @@ export function useGamepad(actions: GamepadActions) {
           holdRef.current[btn] = r.st;
           if (r.fire) fn?.();
         }
+
+        if (!pressed(BTN.DPAD_DOWN)) downRef.current = null;
+        else if (downRef.current === null) downRef.current = now + 500;
+        else if (now >= downRef.current) { downRef.current = Infinity; acts.onDpadDownHeld?.(); }
 
         // Radial menu — hold Select (Steam Input can map trackpad center-click here).
         const radialHeld = pressed(BTN.SELECT);

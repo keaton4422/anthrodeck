@@ -273,13 +273,19 @@ export default function App() {
   const [commsTalking, setCommsTalking] = useState(false);
   const inGame = useRef({ open: false, sel: null as string | null });
   const pageOpen = useRef(false);
+  const [alerts, setAlerts] = useState<{ why: string; ref: string | null; note?: boolean }[]>([]);
   inGame.current = { open: cockpitOpen, sel: commsSel };
+  // On a session's page a toast would be behind it: the bottom bar says it instead.
+  const voiceProblem = useCallback((msg: string) => {
+    if (pageOpen.current) setAlerts((q) => [{ why: msg, ref: null, note: true }, ...q.filter((x) => !x.note)].slice(0, 5));
+    else showToast(msg);
+  }, [showToast]);
   const handleVoiceResult = useCallback((text: string) => {
     const words = text.trim();
     if (!words) return;
     const { open, sel } = inGame.current;
     // A session's claude.ai page is up: the words go into its own box.
-    if (pageOpen.current) { void window.electronAPI.claudeInsert(words); return; }
+    if (pageOpen.current) { void window.electronAPI.claudeInsert(words).then((ok) => { if (!ok) voiceProblem('Couldn\'t put your words in this session\'s box.'); }); return; }
     if (open) {
       if (sel) setCommsDraft((d) => ({ jobId: sel, text: d?.jobId === sel ? `${d.text} ${words}` : words }));
       return;
@@ -289,7 +295,7 @@ export default function App() {
 
   const { isListening, transcript, isSupported, startListening, stopListening } =
     useVoice(handleVoiceResult);
-  const localDict = useLocalVoice(handleVoiceResult, showToast);
+  const localDict = useLocalVoice(handleVoiceResult, voiceProblem);
 
   // The dictation backend: on-device whisper whenever it's ready (the Linux build ships it), else
   // the system's speech recognition where there is one (never inside Electron, see useVoice).
@@ -408,16 +414,16 @@ export default function App() {
   const [waiting, setWaiting] = useState({ needs: 0, done: 0 });
   useEffect(() => window.electronAPI.onWaiting(setWaiting), []);
   // A session calling: in the bottom bar for a while, one after another; a tap goes to it.
-  const [alerts, setAlerts] = useState<{ why: string; ref: string | null }[]>([]);
   useEffect(() => window.electronAPI.onAlert((a) => setAlerts((q) => [...q.filter((x) => x.why !== a.why), a].slice(-5))), []);
   const alert = alerts[0];
   useEffect(() => {
     if (!alert) return undefined;
-    const t = window.setTimeout(() => setAlerts((q) => q.slice(1)), 8000);
+    const t = window.setTimeout(() => setAlerts((q) => q.slice(1)), alert.note ? 3500 : 8000);
     return () => window.clearTimeout(t);
   }, [alert]);
   const openAlert = useCallback(() => {
     setAlerts((q) => q.slice(1));
+    if (alert?.note) return;
     setShowSettings(false); setCockpitOpen(false); setLiveOpen(null);
     if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished)$/, ''), status: 'idle' });
     else { setRcOpen(null); setShowHome(true); }
@@ -722,7 +728,7 @@ export default function App() {
   // L2 on a session's page reaches the page, not the cockpit: it tells main, which tells us.
   pageOpen.current = !!rcOpen;
   useEffect(() => window.electronAPI.onClaudeTalk((on) => {
-    if (!voiceReady) { if (on) showToast('Voice isn\'t set up on this device yet (Settings → Voice).'); return; }
+    if (!voiceReady) { if (on) voiceProblem('Voice isn\'t set up on this device yet (Settings → Voice).'); return; }
     if (on) { startDictation(); fireFeedback('voice-start'); } else { stopDictation(); fireFeedback('voice-stop'); }
   }), [voiceReady, startDictation, stopDictation, fireFeedback, showToast]);
   const homeOwnsPad = showHome && !liveOpen && !rcOpen && !cockpitOpen && !modalActive && !showSettings && !drawerOpen && !folderPick;
@@ -807,9 +813,9 @@ export default function App() {
       fireFeedback('voice-start');
     },
     onL2Release: () => {
-      if (padBusy || !voiceReady) return;
-      stopDictation();
-      fireFeedback('voice-stop');
+      if (!voiceReady) return;
+      stopDictation();   // whatever has come up since the press
+      if (!padBusy) fireFeedback('voice-stop');
     },
     onActivity: () => { lastInput.current = Date.now(); },
     onAPress: (mod) => {
@@ -933,6 +939,13 @@ export default function App() {
       else if (liveOwnsPad) scrollLive(160);
       else if (rcOwnsPad) window.electronAPI.claudeScroll(160);
       else if (pendingWrite && writeDiffRef.current) writeDiffRef.current.scrollTop += 48;
+    },
+    // Held: down to the latest message, in any conversation.
+    onDpadDownHeld: () => {
+      const end = (el: HTMLElement | null) => el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      if (rcOwnsPad) window.electronAPI.claudeBottom();
+      else if (liveOwnsPad) end(liveScrollRef.current);
+      else if (!showHome && !showSettings && !cockpitOpen && !modalActive && !folderPick) end(chatScrollRef.current);
     },
     onDpadLeft: () => {
       if (menuOwnsPad) gameMenuNav.current?.move('left');
@@ -1141,7 +1154,7 @@ export default function App() {
         onCockpit={() => setCockpitOpen((s) => !s)}
         onHome={() => { setShowSettings(false); setRcOpen(null); setLiveOpen(null); setShowHome(true); }}
         waiting={waiting}
-        alert={alert ? { why: alert.why, onOpen: openAlert } : null}
+        alert={alert ? { why: alert.why, note: alert.note, onOpen: openAlert } : null}
       />
 
       {/* ask_user modal — Claude paused to ask the pilot a question */}

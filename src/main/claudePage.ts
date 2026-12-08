@@ -14,7 +14,8 @@ export const CLAUDE_CODE_URL = 'https://claude.ai/code';
 export const SIGN_IN_URL = 'https://claude.ai/login';
 const PARTITION = 'persist:claude';
 const FIND_MS = 12_000;
-const READY_MS = 15_000;
+const READY_MS = 28_000;
+const SETTLE_MS = 20_000;
 const LEARN_EVERY_MS = 5 * 60_000;
 
 export interface PageLink { href: string; text: string }
@@ -48,6 +49,13 @@ export function column(space: Rectangle): { bounds: Rectangle; zoom: number } {
   return { bounds: { ...space }, zoom: Math.max(1, space.width / WIDE) };
 }
 
+// Where a page loads out of sight: its full size, all but one column of pixels past the window's right
+// edge. Chromium gives a page wholly off screen (or hidden) no size and no frames: claude.ai then
+// takes half as long again to bring up a conversation, and lays it out in front of the pilot later.
+export function wings(b: Rectangle, winWidth: number): Rectangle {
+  return { ...b, x: winWidth - 1 };
+}
+
 // claude.ai sees an ordinary Chrome, not Electron: some sign-in pages refuse embedded browsers.
 export function plainUserAgent(ua: string): string {
   return ua.replace(/\s(Electron|anthrodeck|AnthroDeck)\/\S+/g, '');
@@ -76,16 +84,51 @@ const TIDY_JS = `(() => {
   if (rail && rail.getAttribute('aria-pressed') === 'true') rail.click();
   return !!label('Show sidebar');
 })()`;
-// Where a session's page is: its message box up, nothing still a placeholder, and how tall its
-// transcript is (it fills in over a few moments; shown sooner, the pilot watches it jump).
+// Where a session's page is: its message box up, placeholders still drawn, how many messages are
+// in, and how tall its transcript is.
 const SETTLED_JS = `(() => {
-  const box = [...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.offsetParent);
-  const busy = [...document.querySelectorAll('[aria-busy="true"], [class*="animate-pulse"], [class*="skeleton"], [role=progressbar], [data-testid="pending-nav-scrim"], [data-testid="pending-nav-frame"]')]
-    .some((e) => e.offsetParent && e.getBoundingClientRect().height > 8 && Number(getComputedStyle(e).opacity) > 0.05);
-  const scroller = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
-    .sort((a, b) => b.clientHeight - a.clientHeight)[0];
-  return JSON.stringify({ ready: box && !busy, height: scroller ? scroller.scrollHeight : 0 });
+  const seen = (e) => e.offsetParent && e.getBoundingClientRect().height > 4 && Number(getComputedStyle(e).opacity) > 0.05;
+  const any = (q) => [...document.querySelectorAll(q)].some(seen);
+  const scroller = document.querySelector('[data-testid="pane-scroller"]');
+  const rows = document.querySelector('[data-testid="transcript-rows"]');
+  return {
+    box: any('textarea, [contenteditable="true"]'),
+    ghost: any('[class*="h-[1em]"][class*="bg-fill-gh"], [class*="skeleton"], [data-testid="pending-nav-scrim"], [data-testid="pending-nav-frame"]'),
+    msgs: document.querySelectorAll('[data-testid="user-message"], [data-testid="assistant-message"]').length,
+    height: (rows || scroller || document.body).scrollHeight,
+  };
 })()`;
+export interface PageLook { box: boolean; ghost: boolean; msgs: number; height: number }
+
+// When a loading page can be shown. Its message box is up seconds before the conversation is (on
+// the Deck, 3 s against 10), so the box alone isn't enough: it takes messages that have stopped
+// moving. One that keeps moving is being written to, and a session can have no messages yet.
+const STILL = 3;
+const MOVING_MS = 2500;
+const EMPTY_MS = 6000;
+export class Settling {
+  private firstAt: number | null = null;
+  private emptyAt: number | null = null;
+  private last = '';
+  private still = 0;
+  // 1: waiting for the conversation; 2: it's in, still drawing; 3: ready.
+  look(p: PageLook | null, now: number): 1 | 2 | 3 {
+    if (!p?.box || (p.ghost && !p.msgs)) { this.emptyAt = null; return 1; }
+    if (!p.msgs) { this.emptyAt ??= now; return now - this.emptyAt >= EMPTY_MS ? 3 : 1; }
+    this.firstAt ??= now;
+    const key = `${p.msgs}:${p.height}`;
+    this.still = key === this.last && !p.ghost ? this.still + 1 : 0;
+    this.last = key;
+    return this.still >= STILL || now - this.firstAt >= MOVING_MS ? 3 : 2;
+  }
+}
+
+// The page fades in over the loader's own background. The first part runs before it's shown; if the
+// second never comes, the page shows by itself.
+const FADE_READY_JS = `(() => { const s = document.documentElement.style; s.opacity = '0'; setTimeout(() => { s.opacity = ''; }, 1200); })()`;
+const FADE_IN_JS = `(() => { const e = document.documentElement; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); e.style.opacity = ''; })()`;
+const LEAVE_MS = 200;      // the loader's way out (TermLoader)
+const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the loader's line types out
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
 // Down to the latest: claude.ai's own "jump to latest", then the scroller's end, twice (its
 // transcript draws rows as they come into view, which can grow it once more).
@@ -174,7 +217,7 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
@@ -222,7 +265,7 @@ export const PAD_JS = `(() => {
     }
   };
   // The arrow keys, when main takes them from the box (a controller set up to send keys).
-  window.__adKey = (dir) => step(dir);
+  window.__adKey = (dir, again) => { if (again) holding(dir); else step(dir); };
   const centre = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   // The nearest control that way from the ringed one (from the screen's edge with none ringed).
   // Up and down scroll the conversation, unless the ring is on something (a menu, an approval, the
@@ -248,20 +291,41 @@ export const PAD_JS = `(() => {
     if (best) light(best);
     else if (dir === 'up' || dir === 'down') tell('scroll:' + (dir === 'up' ? -240 : 240));
   };
+  const box = () => [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter((x) => x.offsetParent).pop();
+  const boxText = () => { const b = box(); return b ? (b.value ?? b.innerText ?? '').trim() : ''; };
+  // Send what's in the box: claude.ai's send button (never its Stop, which takes the same place
+  // while Claude works), tried again while it wakes up; else Enter, which main presses.
+  const send = () => {
+    const text = boxText();
+    let tries = 0;
+    const go = () => {
+      if (!text || boxText() !== text) { if (text) tell('typed'); return; }
+      const b = [...document.querySelectorAll('[data-testid="code-prompt-send-cell"] button, button[aria-label="Send message"], button[aria-label="Send"]')]
+        .find((x) => usable(x) && !/stop|interrupt|cancel|voice|dictat|record/i.test((x.getAttribute('aria-label') || '') + ' ' + label(x)));
+      if (tries === 4) { tell('enter'); return; }
+      if (b && tries < 2) b.click();
+      tries++;
+      setTimeout(go, 250);
+    };
+    go();
+  };
+  // Held: down goes to the latest message, up keeps scrolling; on a ringed control, neither.
+  const holding = (dir) => {
+    if (openMenu() || (lit && lit.isConnected)) return;
+    if (dir === 'down') tell('bottom'); else if (dir === 'up') tell('scroll:-240');
+  };
   const press = () => {
-    if (!lit || !lit.isConnected) { light(null); tell('A'); return; }
-    if (lit.matches(BOX)) { lit.focus(); tell('X'); return; }
+    // Words in the box: A sends them. An empty one: A starts typing.
+    if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
+    if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell('X'); return; }
     const e = lit;
     // A prompt button that only fills the box (claude.ai's suggestions): send what it put there,
     // as the pilot meant by pressing it.
-    const boxText = () => { const b = [...document.querySelectorAll(BOX)].filter((x) => x.offsetParent).pop(); return b ? (b.value ?? b.innerText ?? '').trim() : ''; };
     const before = boxText();
     e.click();
     setTimeout(() => {
       const after = boxText();
-      if (!after || after === before) return;
-      const send = document.querySelector('[data-testid="code-prompt-send-cell"] button:not([disabled]), button[aria-label="Send message"]:not([disabled]), button[aria-label="Send"]:not([disabled])');
-      if (send) send.click();
+      if (after && after !== before) send();
     }, 300);
     // A menu it opened: the ring goes into it on the next press.
     setTimeout(() => { if (!e.isConnected) light(null); }, 300);
@@ -291,27 +355,35 @@ export const PAD_JS = `(() => {
           else tell(name);
         }
         held[i] = down;
+        if (i === 12 || i === 13) {
+          if (!down) since[i] = 0;
+          else if (!since[i]) since[i] = t + 500;
+          else if (t >= since[i]) { holding(name); since[i] = i === 13 ? Infinity : t + 110; }
+        }
       }
       // L2 held: talk. The trigger is analog; past half way counts.
       const talk = (pad.buttons[6]?.value ?? 0) > 0.5;
       if (talk !== !!held.talk && had) tell(talk ? 'talk:1' : 'talk:0');
-      held.talk = talk;
+      if (had) held.talk = talk;
       const y = pad.axes[3] ?? 0;
       if (Math.abs(y) > 0.2) wheel += y * 18;
       if (wheel && t - last > 50) { tell('scroll:' + Math.round(wheel)); wheel = 0; last = t; }
     }
+    // Lost the controller while talking: that's the end of it, since letting go won't be seen here.
+    if (!has && held.talk) { held.talk = false; tell('talk:0'); }
+    if (!has) since = {};
     had = has;
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | 'typed' | { scroll: number } | { talk: boolean };
+export type PadPress = 'A' | 'B' | 'X' | 'typed' | 'enter' | 'bottom' | { scroll: number } | { talk: boolean };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
-  if (what === 'A' || what === 'B' || what === 'X' || what === 'typed') return what;
+  if (what === 'A' || what === 'B' || what === 'X' || what === 'typed' || what === 'enter' || what === 'bottom') return what;
   if (what === 'talk:1' || what === 'talk:0') return { talk: what === 'talk:1' };
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
@@ -365,6 +437,7 @@ export interface ClaudePageDeps {
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
   onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
+  onStage?: (stage: number) => void;                 // how far the page has got (Settling; 3: about to show)
   onTalk?: (on: boolean) => void;                    // L2 held (true) or let go on the page: dictation
 }
 
@@ -384,6 +457,7 @@ export class ClaudePage {
   private ready = true;
   private covered = false;
   private readyTimer: NodeJS.Timeout | null = null;
+  private leaving = -1;      // the opening (`finding`) whose loader is on its way out
   private learnedAt = 0;
   private typing = false;
   // The session the current page is on, and the pages of the last few left open in the background
@@ -424,7 +498,7 @@ export class ClaudePage {
       const dir = ARROWS[input.key];
       if (dir && !this.typing) {
         e.preventDefault();
-        void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adKey && window.__adKey('${dir}')` }]).catch(() => {});
+        void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adKey && window.__adKey('${dir}', ${!!input.isAutoRepeat})` }]).catch(() => {});
       }
     });
     watchPad(wc, (p) => {
@@ -432,6 +506,13 @@ export class ClaudePage {
       if (typeof p === 'object' && 'talk' in p) { this.deps.onTalk?.(p.talk); return; }
       if (this.typing) this.setTyping(false);
       if (p === 'typed') return;
+      if (p === 'bottom') { void wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {}); return; }
+      if (p === 'enter') {
+        void wc.executeJavaScript(FOCUS_BOX_JS).then(() => {
+          for (const type of ['keyDown', 'char', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Enter' });
+        }).catch(() => {});
+        return;
+      }
       if (p === 'B') this.deps.onClose();
       else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
       else if ('scroll' in p) this.scroll(p.scroll);
@@ -452,7 +533,8 @@ export class ClaudePage {
       const url = wc.getURL();
       if (/\/code\/session_/.test(url)) {
         const finding = this.finding;
-        void this.tidy(wc).then(() => this.settle(wc)).then(() => { if (finding === this.finding) this.reveal(); });
+        void Promise.all([this.tidy(wc), this.settle(wc, (n) => { if (finding === this.finding && !this.ready && this.leaving !== finding) this.deps.onStage?.(n); })])
+          .then(() => { if (finding === this.finding) this.reveal(); });
       }
       const t = this.target;
       if (t === 'engine' || !pastSignIn(url)) { this.reveal(); return; }   // signing in: the pilot's to see
@@ -476,22 +558,24 @@ export class ClaudePage {
       if (!again) { this.park(); this.view = cached; }
       this.viewRef = ref;
       this.target = { ref, name, found: true };
-      const view = this.show(space);
-      void view.webContents.executeJavaScript(TO_BOTTOM_JS).catch(() => {});
-      view.webContents.focus();
+      const wc = this.show(space, true).webContents;
+      const finding = this.finding;
+      void Promise.all([
+        Promise.race([wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]),
+        new Promise((r) => setTimeout(r, SWITCH_MS)),
+      ]).then(() => { if (finding === this.finding) this.reveal(); });
       return;
     }
     if (this.viewRef !== ref) this.park();
-    const view = this.show(space);
+    const view = this.show(space, !!ref);
     this.viewRef = ref || null;
     const known = ref ? this.deps.remembered()[ref] : undefined;
     this.target = ref ? { ref, name, found: !!known } : null;
-    if (ref) this.conceal();
     // Loading it fires `arrived`, which goes on from there.
     void view.webContents.loadURL(known ?? (ref ? CLAUDE_CODE_URL : SIGN_IN_URL)).catch(() => {
       /* offline, or redirected to sign in: the page says so itself */
     });
-    view.webContents.focus();
+    if (!ref) view.webContents.focus();
   }
 
   // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
@@ -526,12 +610,14 @@ export class ClaudePage {
         const wc = view.webContents;
         wc.setAudioMuted(true);
         const { bounds, zoom } = column(this.space ?? { x: 0, y: 0, width: 1280, height: 690 });
-        view.setBounds(bounds);
+        view.setBounds(wings(bounds, this.win.getContentBounds().width));
+        this.win.contentView.addChildView(view);
         await wc.loadURL(known[ref]).catch(() => {});
         if (wc.isDestroyed()) continue;
         wc.setZoomFactor(zoom);
-        await this.tidy(wc);
-        await this.settle(wc);
+        await Promise.all([this.tidy(wc), this.settle(wc)]);
+        if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view);
+        if (!wc.isDestroyed()) view.setVisible(false);
         if (wc.isDestroyed() || this.parked.has(ref) || ref === this.viewRef) { if (!wc.isDestroyed()) wc.close(); continue; }
         this.parked.set(ref, view);
         this.evict();
@@ -579,14 +665,16 @@ export class ClaudePage {
     }
   }
 
-  private show(space: Rectangle): WebContentsView {
+  // `hidden`: behind the loader until it's ready (reveal).
+  private show(space: Rectangle, hidden = false): WebContentsView {
     if (this.typing) { this.typing = false; this.deps.onTypingChanged?.(false); }
     if (!this.view) this.view = this.make();
     const view = this.view;
+    if (hidden) view.setVisible(false);
     if (!this.win.contentView.children.includes(view)) this.win.contentView.addChildView(view);
     this.place(space);
     this.finding++;
-    this.reveal();
+    if (hidden) this.conceal(); else this.uncover();
     this.login?.cancel();
     this.login = null;
     return view;
@@ -598,7 +686,8 @@ export class ClaudePage {
     if (!v) return;
     const { bounds, zoom } = column(space);
     this.zoom = zoom;
-    v.setBounds(this.typing ? aboveKeyboard(bounds, this.win.getContentBounds().height) : bounds);
+    const win = this.win.getContentBounds();
+    v.setBounds(!this.ready ? wings(bounds, win.width) : this.typing ? aboveKeyboard(bounds, win.height) : bounds);
     v.webContents.setZoomFactor(zoom);
   }
 
@@ -648,17 +737,33 @@ export class ClaudePage {
     this.readyTimer = setTimeout(() => this.reveal(), READY_MS);
   }
 
-  private reveal(): void {
+  private uncover(): void {
     if (this.readyTimer) { clearTimeout(this.readyTimer); this.readyTimer = null; }
     this.ready = true;
     this.apply();
+  }
+
+  // The loader leaves, then the page fades in where it was.
+  private reveal(): void {
+    const wc = this.view?.webContents;
+    if (this.ready || !wc || wc.isDestroyed()) { this.uncover(); return; }
+    if (this.leaving === this.finding) return;
+    const finding = this.leaving = this.finding;
+    this.deps.onStage?.(3);
+    const within = (js: string) => Promise.race([wc.executeJavaScript(js).catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+    void Promise.all([within(FADE_READY_JS), new Promise((r) => setTimeout(r, LEAVE_MS))]).then(() => {
+      if (finding !== this.finding) return;
+      this.uncover();
+      return within(FADE_IN_JS);
+    });
   }
 
   private apply(): void {
     const v = this.view;
     if (!v || !this.win.contentView.children.includes(v)) return;
     const on = this.ready && !this.covered;
-    v.setVisible(on);
+    if (this.space) this.place(this.space);      // in its place, or in the wings until it's ready
+    v.setVisible(!this.covered);
     if (on) v.webContents.focus(); else this.win.webContents.focus();
   }
 
@@ -701,9 +806,8 @@ export class ClaudePage {
   // cursor in its box, shown once that's done. Sending it turns the page into that session's.
   newTask(env: string, space: Rectangle): void {
     this.park();
-    const view = this.show(space);
+    const view = this.show(space, true);
     this.target = { env, picked: false };
-    this.conceal();
     void view.webContents.loadURL(CLAUDE_CODE_URL).catch(() => {});
   }
 
@@ -729,6 +833,9 @@ export class ClaudePage {
     this.win.webContents.focus();
   }
 
+  // D-pad down held while the interface has the pad: the latest message.
+  bottom(): void { void this.view?.webContents.executeJavaScript(TO_BOTTOM_JS).catch(() => {}); }
+
   // The right stick and D-pad scroll the page; A (with no approval up) or X puts the cursor in its
   // message box.
   scroll(dy: number): void {
@@ -752,16 +859,15 @@ export class ClaudePage {
     }
   }
 
-  // Until the page has drawn and its transcript has stopped growing (SETTLED_JS), at most a few
-  // seconds; then at its latest message, and a beat for that to paint.
-  private async settle(wc: WebContents): Promise<void> {
-    let last = -1, still = 0;
-    for (let i = 0; i < 30 && !wc.isDestroyed(); i++) {
-      const raw = await wc.executeJavaScript(SETTLED_JS).catch(() => null) as string | null;
-      const st = raw ? JSON.parse(raw) as { ready: boolean; height: number } : { ready: true, height: 0 };
-      still = st.ready && st.height === last ? still + 1 : 0;
-      last = st.height;
-      if (still >= 3) break;
+  // Until the conversation is in and has stopped moving (Settling); then at its latest message, and
+  // a beat for that to paint.
+  private async settle(wc: WebContents, onStage?: (stage: number) => void): Promise<void> {
+    const until = Date.now() + SETTLE_MS;
+    const settling = new Settling();
+    while (Date.now() < until && !wc.isDestroyed()) {
+      const stage = settling.look(await wc.executeJavaScript(SETTLED_JS).catch(() => null) as PageLook | null, Date.now());
+      if (stage === 3) break;
+      onStage?.(stage);
       await new Promise((r) => setTimeout(r, 200));
     }
     if (!wc.isDestroyed()) await wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {});
@@ -787,6 +893,7 @@ export class ClaudePage {
         }
         await new Promise((r) => setTimeout(r, 800));
       }
+      if (finding === this.finding) this.reveal();   // not there: the list, for the pilot to pick from
     } finally {
       this.searching = false;
     }

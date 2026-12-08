@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, WebContentsView: class {}, session: {} }));
-import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK } from '../claudePage';
+import { findSession, plainUserAgent, opensWindow, aboveKeyboard, padPress, PAD_MARK, Settling, wings, type PageLook } from '../claudePage';
 
 const links = [
   { href: 'https://claude.ai/code/session_01AAA', text: 'Fix login\n2h ago' },
@@ -99,5 +99,34 @@ describe('typing with Steam\'s keyboard up', () => {
   });
   it('hears when typing is done', () => {
     expect(padPress(PAD_MARK + 'typed')).toBe('typed');
+  });
+});
+
+describe('when a loading page is shown', () => {
+  const p = (o: Partial<PageLook>): PageLook => ({ box: true, ghost: false, msgs: 0, height: 0, ...o });
+  it('waits for the conversation, not just the message box', () => {
+    const s = new Settling();
+    expect(s.look(null, 0)).toBe(1);
+    expect(s.look(p({ ghost: true }), 3300)).toBe(1);
+    expect(s.look(p({}), 7500)).toBe(1);
+    expect(s.look(p({}), 10_400)).toBe(1);
+    expect(s.look(p({ msgs: 2, height: 400 }), 10_600)).toBe(2);
+    expect(s.look(p({ msgs: 3, height: 600 }), 10_800)).toBe(2);
+    expect([11_000, 11_200, 11_400].map((t) => s.look(p({ msgs: 3, height: 600 }), t))).toEqual([2, 2, 3]);
+  });
+  it('does not wait forever on a session being written to, or one with no messages', () => {
+    const busy = new Settling();
+    let at = 0;
+    while (busy.look(p({ msgs: 3, height: at }), at) !== 3) at += 200;
+    expect(at).toBeLessThanOrEqual(2600);
+    const empty = new Settling();
+    expect(empty.look(p({}), 0)).toBe(1);
+    expect(empty.look(p({}), 6000)).toBe(3);
+  });
+});
+
+describe('a page loading out of sight', () => {
+  it('keeps its size, with one column of pixels in the window', () => {
+    expect(wings({ x: 0, y: 0, width: 1280, height: 752 }, 1280)).toEqual({ x: 1279, y: 0, width: 1280, height: 752 });
   });
 });

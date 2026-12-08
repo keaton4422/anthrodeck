@@ -12,9 +12,13 @@ const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 interface Props {
   command: string;      // the first line, as typed: `claude open "LED Window"`
   steps: string[];      // what it's doing, one line each, shown in turn
+  stage?: number;       // how far it really is: step n shows once stage n is reached (3: ready)
+  leaving?: boolean;    // ready: it zooms off and the page takes its place
 }
 
-export function TermLoader({ command, steps }: Props) {
+export function TermLoader({ command, steps, stage, leaving = stage === 3 }: Props) {
+  const reached = stage === undefined ? steps.length : Math.min(steps.length, stage + 1);
+  const perTick = Math.max(1, Math.ceil(command.length / 14));   // typed out in about a quarter second
   const [shown, setShown] = useState(0);         // steps on screen
   const [typed, setTyped] = useState(0);         // characters of the command typed
   const [spin, setSpin] = useState(0);
@@ -25,23 +29,24 @@ export function TermLoader({ command, steps }: Props) {
   }, []);
   useEffect(() => {
     if (typed < command.length) {
-      const t = window.setTimeout(() => setTyped((n) => n + 1), 18);
+      const t = window.setTimeout(() => setTyped((n) => Math.min(command.length, n + perTick)), 18);
       return () => window.clearTimeout(t);
     }
-    if (shown < steps.length) {
-      const t = window.setTimeout(() => setShown((n) => n + 1), shown === 0 ? 250 : 900 + shown * 250);
+    if (shown < reached) {
+      const t = window.setTimeout(() => setShown((n) => n + 1), shown === 0 ? 60 : stage === undefined ? 900 + shown * 250 : 200);
       return () => window.clearTimeout(t);
     }
     return undefined;
-  }, [typed, shown, command.length, steps.length]);
+  }, [typed, shown, command.length, reached, perTick, stage]);
 
   return (
     <div style={{ position: 'absolute', inset: 0, background: '#141413', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <Rain />
+      <div style={{ position: 'absolute', inset: 0, opacity: leaving ? 0 : 1, transition: 'opacity 0.2s ease-in' }}><Rain /></div>
       <div style={{
         position: 'relative', width: 'min(640px, 86%)', fontFamily: MONO, fontSize: 17, lineHeight: 1.9,
         background: 'rgba(20,20,19,0.82)', border: '1px solid rgba(217,119,87,0.25)', borderRadius: 14,
         padding: '22px 26px', boxShadow: '0 0 60px rgba(217,119,87,0.08)',
+        animation: leaving ? 'ad-term-out 0.2s ease-in both' : 'ad-term-in 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both',
       }}>
         <div style={{ display: 'flex', gap: 7, marginBottom: 14 }}>
           {['#E05252', '#D9A35B', '#52A77C'].map((c) => <span key={c} style={{ width: 11, height: 11, borderRadius: 6, background: c, opacity: 0.7 }} />)}
@@ -51,7 +56,7 @@ export function TermLoader({ command, steps }: Props) {
           {typed < command.length && <Cursor />}
         </div>
         {steps.slice(0, shown).map((s, i) => {
-          const live = i === shown - 1;
+          const live = i === shown - 1 && !leaving;
           return (
             <div key={s} style={{ color: live ? C.text : C.dim, display: 'flex', gap: 12, animation: 'fade-in 0.25s ease-out' }}>
               <span style={{ width: 18, textAlign: 'center', color: live ? C.clay : C.green }}>{live ? SPARK[spin % SPARK.length] : '✓'}</span>
@@ -81,7 +86,7 @@ function Rain() {
     let cols: number[] = [];
     const fit = () => {
       canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
-      cols = Array.from({ length: Math.ceil(canvas.width / size) }, () => Math.random() * -40);
+      cols = Array.from({ length: Math.ceil(canvas.width / size) }, () => Math.random() * 60 - 16);   // already falling
     };
     fit();
     const ro = new ResizeObserver(fit);
