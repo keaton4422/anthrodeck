@@ -143,25 +143,25 @@ describe('going to another session in a claude.ai already running', () => {
     expect(spare([], [], true)).toBeNull();
   });
 
-  const run = (href: string, boxes: number, to: string) => {
+  const run = (href: string, loaded: boolean, to: string) => {
     const old = [{}, {}] as { __adOld?: boolean }[];
     const went: string[] = [];
     const u = new URL(href);
     const ok = new Function('location', 'document', 'history', 'dispatchEvent', 'PopStateEvent', `return ${routeJs(to)}`)(
       { hostname: u.hostname, pathname: u.pathname },
-      { querySelectorAll: (q: string) => (q.includes('textarea') ? Array.from({ length: boxes }, () => ({ isConnected: true })) : old) },
+      { readyState: loaded ? 'complete' : 'loading', querySelectorAll: () => old },
       { pushState: (_s: unknown, _t: string, p: string) => went.push(p) }, () => true, class {},
     );
     return { ok, went, old };
   };
   it('goes there by the address and marks the old messages', () => {
-    const r = run('https://claude.ai/code/session_a', 1, '/code/session_b');
+    const r = run('https://claude.ai/code/session_a', true, '/code/session_b');
     expect(r).toMatchObject({ ok: true, went: ['/code/session_b'] });
     expect(r.old.every((e) => e.__adOld)).toBe(true);
   });
-  it('leaves a page that is not running, not on Claude Code or already there to a full load', () => {
-    expect(run('https://claude.ai/code/session_a', 0, '/code/session_b')).toMatchObject({ ok: false, went: [] });
-    expect(run('https://claude.ai/login', 1, '/code/session_b')).toMatchObject({ ok: false, went: [] });
-    expect(run('https://claude.ai/code/session_b', 1, '/code/session_b')).toMatchObject({ ok: false, went: [] });
+  it('leaves a page that is not loaded, not on Claude Code or already there to a full load', () => {
+    expect(run('https://claude.ai/code/session_a', false, '/code/session_b')).toMatchObject({ ok: false, went: [] });
+    expect(run('https://claude.ai/login', true, '/code/session_b')).toMatchObject({ ok: false, went: [] });
+    expect(run('https://claude.ai/code/session_b', true, '/code/session_b')).toMatchObject({ ok: false, went: [] });
   });
 });

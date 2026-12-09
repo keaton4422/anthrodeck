@@ -88,13 +88,14 @@ const TIDY_JS = `(() => {
 })()`;
 // Starting claude.ai takes the Deck 7 to 10 seconds; going from one session to another in a claude.ai
 // already running, about one. So a page goes to another session by claude.ai's own router, which
-// follows the address, and only starts over if it can't. The old session's messages are marked: they
+// follows the address, and only starts over if it can't. That works in one still starting too: it
+// comes up on the new session, with nothing lost. The old session's messages are marked: they
 // can be on the page a moment longer, and aren't the new one's. (claude.ai keeps unsent words with
 // their own session.)
 const MESSAGES = '[data-testid="user-message"], [data-testid="assistant-message"]';
 export const routeJs = (path: string) => `(() => {
   if (location.hostname !== 'claude.ai' || !/^\\/code(\\/|$)/.test(location.pathname)) return false;
-  if (![...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.isConnected)) return false;
+  if (document.readyState !== 'complete') return false;
   if (location.pathname === ${JSON.stringify(path)}) return false;   // nothing would tell us it arrived
   document.querySelectorAll('${MESSAGES}').forEach((e) => { e.__adOld = true; });
   history.pushState({}, '', ${JSON.stringify(path)});
@@ -125,6 +126,8 @@ const LOOK_EVERY_MS = 200;
 const LOOK_EVERY_QUICK_MS = 100;  // in a claude.ai already running, a conversation comes in at once
 const ROUTE_MS = 1500;            // a running page answers at once; one that doesn't starts over
 const ROUTED_MS = 5000;           // nothing of the new session by then: start over
+const START_MS = 15_000;          // but a page still starting gets this long from its start
+const FIRST_MS = 20_000;          // the most that claude.ai's lists wait for the first session's page
 const MOVING_MS = 2500;
 const EMPTY_MS = 12_000;          // a slow start can have its box up this long before the messages
 export class Settling {
@@ -483,6 +486,8 @@ async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | nu
 export interface ClaudePageDeps {
   remembered: () => Record<string, string>;          // session ref → its claude.ai address
   remember: (ref: string, url: string) => void;
+  lastEnvs?: () => string[];                         // the folders for new tasks, kept between launches
+  keepEnvs?: (names: string[]) => void;
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
   onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
@@ -514,6 +519,8 @@ export class ClaudePage {
   private viewRef: string | null = null;
   private warming = false;
   private loading: { ref: string; view: WebContentsView } | null = null;   // being loaded ahead now
+  private startedAt = new WeakMap<WebContents, number>();   // when each page last loaded claude.ai from the start
+  private born = Date.now();
   private settled = new WeakSet<WebContents>();   // pages whose conversation is in
   private going = new WeakMap<WebContents, string>();   // the address each page was last sent to
   private quick = new WeakSet<WebContents>();     // pages that got to their session without starting over
@@ -657,18 +664,19 @@ export class ClaudePage {
 
   // To a session's address: within claude.ai if it's running there, else by loading it.
   private async go(wc: WebContents, url: string): Promise<void> {
+    const running = this.settled.has(wc);
     this.settled.delete(wc);
     this.quick.delete(wc);
     const path = new URL(url).pathname;
     const still = () => !wc.isDestroyed() && this.going.get(wc) === path;
     this.going.set(wc, path);
-    const start = () => wc.loadURL(url).catch(() => { /* offline, or redirected to sign in: the page says so itself */ });
+    const start = () => { this.startedAt.set(wc, Date.now()); return wc.loadURL(url).catch(() => { /* offline, or redirected to sign in: the page says so itself */ }); };
     const routed = !!wc.getURL() && await Promise.race([
       wc.executeJavaScript(routeJs(path)).catch(() => false), new Promise<boolean>((r) => setTimeout(() => r(false), ROUTE_MS)),
     ]);
     if (!still()) return;
     if (!routed) { await start(); return; }
-    this.quick.add(wc);
+    if (running) this.quick.add(wc);
     // Taken there, but nothing came of it (a claude.ai that has been updated since, say): start over.
     setTimeout(() => {
       if (!still() || this.settled.has(wc)) return;
@@ -677,7 +685,7 @@ export class ClaudePage {
         this.quick.delete(wc);
         void start();
       });
-    }, ROUTED_MS);
+    }, Math.max(ROUTED_MS, (this.startedAt.get(wc) ?? 0) + START_MS - Date.now()));
   }
 
   // A kept page to take to another session, if there's one to spare.
@@ -719,9 +727,10 @@ export class ClaudePage {
   // order: what needs them, then what's running), so opening one is instant. A few at most.
   async prewarm(refs: string[]): Promise<void> {
     this.wanted = refs;
-    if (this.warming || !(await this.signedIn())) return;
+    if (this.warming) return;
     this.warming = true;
     try {
+      if (!(await this.signedIn())) return;
       // One at a time, going by what's wanted now each time: the pilot may have moved on meanwhile.
       const tried = new Set<string>();
       for (;;) {
@@ -755,6 +764,12 @@ export class ClaudePage {
         this.evict();
       }
     } finally { this.warming = false; }
+  }
+
+  // At launch, the first session's page has the Deck to itself: another claude.ai starting beside it
+  // (to read a list) makes it half as slow again.
+  private async firstPage(): Promise<void> {
+    while (this.warming && !this.parked.size && Date.now() - this.born < FIRST_MS) await new Promise((r) => setTimeout(r, 250));
   }
 
   // The session whose page the pilot is looking at, if any.
@@ -829,6 +844,8 @@ export class ClaudePage {
     if (this.loading) { this.discard(this.loading.view); this.loading = null; }
     for (const v of this.parked.values()) if (!v.webContents.isDestroyed()) v.webContents.close();
     this.parked.clear();
+    this.envs = null;
+    this.deps.keepEnvs?.([]);
     await session.fromPartition(PARTITION).clearStorageData();
   }
 
@@ -903,6 +920,7 @@ export class ClaudePage {
   // Learn the claude.ai address of each session not yet known, from claude.ai's own list, in a
   // page nobody sees: opening one of them then goes straight there. At most every few minutes.
   async learn(sessions: { ref: string; name: string }[]): Promise<void> {
+    await this.firstPage();
     const known = this.deps.remembered();
     let missing = sessions.filter((x) => x.ref && x.name && !known[x.ref]);
     // A page already loaded has the list too: no need to start another for it.
@@ -937,11 +955,27 @@ export class ClaudePage {
   async environments(): Promise<string[]> {
     if (this.envs && Date.now() - this.envs.at < LEARN_EVERY_MS) return this.envs.names;
     if (!(await this.signedIn())) return [];
+    // Just launched: the folders as they were last time, at once, and how they are now a little later.
+    const last = this.deps.lastEnvs?.() ?? [];
+    if (!this.envs && last.length) { void this.readEnvs(); return last; }
+    return this.readEnvs();
+  }
+
+  private reading: Promise<string[]> | null = null;
+  private readEnvs(): Promise<string[]> {
+    return this.reading ??= this.askEnvs().finally(() => { this.reading = null; });
+  }
+
+  private async askEnvs(): Promise<string[]> {
+    await this.firstPage();
     const names = await quietly(async (wc) => {
       if (!pastSignIn(wc.getURL())) return null;
       return (await wc.executeJavaScript(ENVS_JS).catch(() => null)) as string[] | null;
     });
-    if (names) this.envs = { names: [...new Set(names)], at: Date.now() };
+    if (names) {
+      this.envs = { names: [...new Set(names)], at: Date.now() };
+      this.deps.keepEnvs?.(this.envs.names);
+    }
     return this.envs?.names ?? [];
   }
 
