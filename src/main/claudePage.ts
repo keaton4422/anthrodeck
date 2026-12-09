@@ -956,6 +956,17 @@ export class ClaudePage {
   }
 
   // How each session whose page is loaded (current or kept) is going right now.
+  // Whatever is on screen has the keyboard and controller: the session's page once it's shown, else the
+  // interface. Under gamescope the window can be in front with nothing in it focused (at launch, back from
+  // Steam's menu, after a wake) and then no controller reaches anything until the screen is touched.
+  keepFocus(): void {
+    if (this.win.isDestroyed() || !this.win.isFocused() || this.win.getChildWindows().length) return;
+    const v = this.view;
+    const shown = !!v && this.ready && !this.covered && !v.webContents.isDestroyed() && this.win.contentView.children.includes(v);
+    const want = shown ? v.webContents : this.win.webContents;
+    if (!want.isFocused()) want.focus();
+  }
+
   // The sessions, of the pages loaded, whose turn is over with something still running. The page says so itself.
   async inBackground(): Promise<string[]> {
     const pages: [string, WebContentsView][] = [...this.parked.entries()];

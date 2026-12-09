@@ -1,4 +1,5 @@
-// The start-up's blast doors and their lock, painted once each onto canvases (StartUp.tsx moves them): worn
+// The start-up's cockpit and the armour shutters over its windshield, painted once each onto canvases
+// (StartUp.tsx moves them): worn
 // steel with its grain, bevelled plates, rivets, stencilled paint that has seen use. Paint, not vector lines,
 // so it reads as a thing that was built.
 
@@ -7,7 +8,6 @@ const rng = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 21474
 
 // Where the doors meet: teeth that lock into each other, top to bottom.
 export const SEAM: [number, number][] = [[674, 0], [674, 120], [606, 170], [606, 300], [674, 350], [674, 450], [606, 500], [606, 630], [674, 680], [674, 800]];
-export const BARS = [235, 565] as const;     // the locking bars' heights
 const PAINT = '#d8cfbf', CLAY = '#C96F50';
 const FONT = '"Arial Narrow", "DejaVu Sans Condensed", "Noto Sans", "Helvetica Neue", sans-serif';
 
@@ -81,6 +81,12 @@ function hazard(g: G, r: () => number, x: number, y: number, w: number, h: numbe
   g.restore();
 }
 
+const metal = (g: G, r: () => number, lo: number, hi: number) => {
+  const f = g.createConicGradient(r() * 6, 0, 0);
+  for (let i = 0; i <= 64; i++) { const v = Math.round(lo + (i % 64 === 0 ? 0.5 : r()) * (hi - lo)); f.addColorStop(i / 64, `rgb(${v + 6},${v},${v - 7})`); }
+  return f;
+};
+
 // Paint through a stencil, chipped since.
 function stencil(g: G, r: () => number, text: string, x: number, y: number, size: number, align: 'left' | 'right' = 'left', alpha = 0.8): void {
   const c = document.createElement('canvas');
@@ -104,12 +110,17 @@ function keep(key: string, to: HTMLCanvasElement, paint: (c: HTMLCanvasElement) 
   to.width = c.width; to.height = c.height;
   to.getContext('2d')?.drawImage(c, 0, 0);
 }
-export function fitOut(l: HTMLCanvasElement | null, r: HTMLCanvasElement | null, collar: HTMLCanvasElement | null, wheel: HTMLCanvasElement | null): number {
+// Fit out the start-up's canvases: the two armour shutters (the middle band of each door, at the windshield's
+// size) and the cockpit. Returns how long the painting took.
+export function fitOut(l: HTMLCanvasElement | null, r: HTMLCanvasElement | null, cockpit: HTMLCanvasElement | null): number {
   const t = performance.now();
-  if (l) keep('l', l, (c) => paintDoor(c, -1));
-  if (r) keep('r', r, (c) => paintDoor(c, 1));
-  if (collar) keep('collar', collar, paintCollar);
-  if (wheel) keep('wheel', wheel, paintWheel);
+  const door = (key: string, side: -1 | 1) => { let c = kept.get(key); if (!c) { c = document.createElement('canvas'); paintDoor(c, side); kept.set(key, c); } return c; };
+  for (const [to, key, side] of [[l, 'l', -1], [r, 'r', 1]] as const) {
+    if (!to) continue;
+    to.width = 1120; to.height = 388;
+    to.getContext('2d')?.drawImage(door(key, side), 0, 40, 1280, 443, 0, 0, 1120, 388);
+  }
+  if (cockpit) keep('cockpit', cockpit, paintCockpit);
   return performance.now() - t;
 }
 
@@ -139,34 +150,11 @@ function paintDoor(c: HTMLCanvasElement, side: -1 | 1): void {
   if (side < 0) {
     stencil(g, r, 'ANTHRO', 536, 186, 96, 'right');
     stencil(g, r, 'BAY 01', 72, 420, 40, 'left', 0.6);
-    plate(g, 222, 352, 268, 96, '#191715');                      // the readout's housing
-    plate(g, 236, 364, 240, 72, '#07110c', false, 4);
-    for (const [x, y] of [[229, 359], [483, 359], [229, 441], [483, 441]]) rivet(g, r, x, y, 3);
-    slats(g, 84, 566, 210, 130, 9);
-    stencil(g, r, 'CAUTION', 334, 612, 34, 'left', 0.7);
-    stencil(g, r, 'BLAST DOOR  KEEP CLEAR', 334, 644, 17, 'left', 0.6);
-    g.fillStyle = CLAY; g.globalAlpha = 0.75; g.fillRect(334, 660, 196, 6); g.globalAlpha = 1;
-    for (const y of BARS) {                                      // the keepers the bars lock into
-      plate(g, 540, y - 40, 64, 80, '#3c3833');
-      plate(g, 546, y - 36, 52, 15, '#5a544c'); plate(g, 546, y + 21, 52, 15, '#5a544c');
-      g.fillStyle = '#080706'; g.fillRect(546, y - 20, 60, 40);
-    }
+    slats(g, 300, 352, 200, 100, 7);
   } else {
-    stencil(g, r, 'DECK', 846, 186, 96, 'left');
-    stencil(g, r, '01', 1214, 724, 150, 'right', 0.3);
-    plate(g, 792, 340, 150, 120, '#191715');                     // the lamps' housing
-    ['PWR', 'NET', 'CREW'].forEach((t, i) => {
-      g.fillStyle = '#050504'; g.beginPath(); g.arc(818, 368 + i * 32, 10, 0, 7); g.fill();
-      g.strokeStyle = '#6a635b'; g.lineWidth = 2; g.beginPath(); g.arc(818, 368 + i * 32, 10, 0, 7); g.stroke();
-      stencil(g, r, t, 842, 376 + i * 32, 20, 'left', 0.75);
-    });
-    slats(g, 990, 344, 210, 112, 8);
-    stencil(g, r, 'LOCK RELEASES WHEN CREW ON LINE', 748, 716, 15, 'left', 0.5);
-    for (const y of BARS) {                                      // the housings the bars go back into
-      plate(g, 700, y - 38, 118, 76, '#4a453f');
-      g.fillStyle = '#060505'; g.fillRect(606, y - 20, 98, 40);
-      for (const [x, yy] of [[712, y - 26], [806, y - 26], [712, y + 26], [806, y + 26]]) rivet(g, r, x, yy, 4);
-    }
+    stencil(g, r, 'DECK', 760, 186, 96, 'left');
+    stencil(g, r, 'ARMOUR SHUTTER  KEEP CLEAR', 760, 420, 17, 'left', 0.55);
+    slats(g, 1000, 352, 200, 100, 7);
   }
   // Scratches, mostly the way things slide.
   for (let i = 0; i < 90; i++) { const x = r() * 1280, y = r() * 800, a = (r() - 0.5) * (r() < 0.8 ? 0.3 : 3), l = 8 + r() * 60; g.strokeStyle = `rgba(255,236,214,${0.05 + r() * 0.14})`; g.lineWidth = r() < 0.85 ? 0.7 : 1.4; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
@@ -187,51 +175,85 @@ function paintDoor(c: HTMLCanvasElement, side: -1 | 1): void {
   g.restore();
 }
 
-const metal = (g: G, r: () => number, lo: number, hi: number) => {
-  const f = g.createConicGradient(r() * 6, 0, 0);
-  for (let i = 0; i <= 64; i++) { const v = Math.round(lo + (i % 64 === 0 ? 0.5 : r()) * (hi - lo)); f.addColorStop(i / 64, `rgb(${v + 6},${v},${v - 7})`); }
-  return f;
-};
 
-// The lock's fixed collar (300 x 300, bolted to the left door).
-function paintCollar(c: HTMLCanvasElement): void {
-  c.width = c.height = 300;
+// The windshield's opening in the cockpit, on the 1280 x 800 view.
+export const GLASS: [number, number][] = [[200, 64], [1080, 64], [1200, 452], [80, 452]];
+export const SWITCH_X = [540, 640, 740] as const, SWITCH_Y = 650;
+export const GAUGE = { x: 1030, y: 636 };
+
+// The cockpit round the windshield: canopy frame, pillars and the dash with its fittings, the glass itself cut
+// out so what's behind (the shutters, then Home) shows through.
+function paintCockpit(c: HTMLCanvasElement): void {
+  c.width = 1280; c.height = 800;
   const g = c.getContext('2d');
   if (!g) return;
-  const r = rng(5);
-  g.translate(150, 150);
-  g.save(); g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = 22; g.shadowOffsetY = 8; g.fillStyle = '#222'; g.beginPath(); g.arc(0, 0, 132, 0, 7); g.fill(); g.restore();
-  g.fillStyle = metal(g, r, 52, 96); g.beginPath(); g.arc(0, 0, 132, 0, 7); g.fill();
-  g.lineWidth = 3; g.strokeStyle = 'rgba(255,236,214,0.3)'; g.beginPath(); g.arc(0, 0, 130, 3.4, 5.6); g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.6)'; g.beginPath(); g.arc(0, 0, 130, 0.3, 2.6); g.stroke();
-  for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6 + 0.26; rivet(g, () => 1, Math.cos(a) * 117, Math.sin(a) * 117, 5); }
-  g.fillStyle = '#060505'; g.beginPath(); g.arc(0, 0, 103, 0, 7); g.fill();   // the well the wheel sits in
-  g.fillStyle = CLAY; g.beginPath(); g.moveTo(0, -104); g.lineTo(-9, -124); g.lineTo(9, -124); g.closePath(); g.fill();   // where the wheel's mark comes to when it's free
-}
-
-// The wheel that turns (200 x 200): three spokes to throw it by, Claude's spark on its boss.
-function paintWheel(c: HTMLCanvasElement): void {
-  c.width = c.height = 200;
-  const g = c.getContext('2d');
-  if (!g) return;
-  const r = rng(9);
-  g.translate(100, 100);
-  g.fillStyle = metal(g, r, 92, 168); g.beginPath(); g.arc(0, 0, 97, 0, 7); g.fill();
-  g.fillStyle = '#0a0908'; g.beginPath(); g.arc(0, 0, 78, 0, 7); g.fill();
-  g.lineWidth = 2.5; g.strokeStyle = 'rgba(255,240,224,0.5)'; g.beginPath(); g.arc(0, 0, 95.5, 3.5, 5.7); g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.7)'; g.beginPath(); g.arc(0, 0, 95.5, 0.4, 2.6); g.stroke();
-  for (let i = 0; i < 3; i++) {
-    g.save(); g.rotate((i * 2 * Math.PI) / 3);
-    const s = g.createLinearGradient(-13, 0, 13, 0); s.addColorStop(0, '#4d4741'); s.addColorStop(0.35, '#c9c0b3'); s.addColorStop(1, '#3a3530');
-    g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
-    g.fillStyle = s; rr(g, -13, -90, 26, 68, 8); g.fill();
-    g.restore();
+  const r = rng(41);
+  const glass = () => { g.beginPath(); GLASS.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  const top = g.createLinearGradient(0, 0, 0, 470);
+  top.addColorStop(0, '#34302c'); top.addColorStop(1, '#1d1b19');
+  g.fillStyle = top; g.fillRect(0, 0, 1280, 470);
+  brushed(g, r, 1280, 470, 0.5);
+  hazard(g, r, 0, 0, 1280, 22);
+  for (let x = 40; x < 1280; x += 100) rivet(g, r, x, 40, 4.5);
+  for (const [x, y] of [[60, 150], [44, 260], [28, 370], [1220, 150], [1236, 260], [1252, 370]]) rivet(g, r, x, y, 5);
+  // The dash.
+  const dash = g.createLinearGradient(0, 470, 0, 800);
+  dash.addColorStop(0, '#565049'); dash.addColorStop(0.08, '#3f3a35'); dash.addColorStop(1, '#211f1c');
+  g.fillStyle = dash; g.fillRect(0, 470, 1280, 330);
+  g.save(); g.beginPath(); g.rect(0, 470, 1280, 330); g.clip(); brushed(g, r, 1280, 800, 0.55); g.restore();
+  g.fillStyle = 'rgba(255,236,214,0.2)'; g.fillRect(0, 470, 1280, 3);
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 462, 1280, 8);
+  for (let x = 34; x < 1280; x += 86) rivet(g, r, x, 490, 4);
+  hazard(g, r, 0, 772, 1280, 28);
+  const face = g.createLinearGradient(0, 510, 0, 750);
+  face.addColorStop(0, '#48433d'); face.addColorStop(1, '#2b2825');
+  for (const x of [60, 470, 840]) {
+    const w = x === 470 ? 340 : 380;
+    plate(g, x, 510, w, 240, face);
+    g.save(); rr(g, x, 510, w, 240, 5); g.clip(); brushed(g, r, 1280, 800, 0.45, 6); g.restore();
+    for (const [rx, ry] of [[x + 14, 524], [x + w - 14, 524], [x + 14, 736], [x + w - 14, 736]]) rivet(g, r, rx, ry, 5);
   }
-  g.rotate(-2.094);                                              // locked: its mark a third of a turn short
-  g.fillStyle = CLAY; g.beginPath(); g.moveTo(0, -96); g.lineTo(-8, -80); g.lineTo(8, -80); g.closePath(); g.fill();
-  g.rotate(2.094);
-  g.save(); g.shadowColor = 'rgba(0,0,0,0.9)'; g.shadowBlur = 12; g.shadowOffsetY = 4; g.fillStyle = metal(g, r, 60, 110); g.beginPath(); g.arc(0, 0, 40, 0, 7); g.fill(); g.restore();
-  g.fillStyle = '#120d0a'; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill();
-  g.strokeStyle = '#F2A27F'; g.lineWidth = 5; g.lineCap = 'round'; g.shadowColor = CLAY; g.shadowBlur = 10;
-  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, l = i % 2 ? 13 : 20; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * l, Math.sin(a) * l); g.stroke(); }
+  // Left: the readout.
+  stencil(g, r, 'STATUS', 88, 552, 22, 'left', 0.7);
+  plate(g, 84, 564, 332, 128, '#141210'); plate(g, 96, 574, 308, 108, '#07110c', false, 4);
+  slats(g, 100, 708, 300, 22, 2);
+  // Middle: three switches, a lamp over each.
+  SWITCH_X.forEach((x, i) => {
+    g.fillStyle = '#050504'; g.beginPath(); g.arc(x, 556, 12, 0, 7); g.fill();
+    g.strokeStyle = '#7a7268'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, 556, 12, 0, 7); g.stroke();
+    plate(g, x - 30, 596, 60, 96, '#191715');
+    g.save(); g.translate(x, SWITCH_Y); g.fillStyle = metal(g, r, 70, 140); g.beginPath(); g.arc(0, 0, 21, 0, 7); g.fill(); g.fillStyle = '#080706'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.restore();
+    const t = ['PWR', 'NET', 'CREW'][i];
+    stencil(g, r, t, x - (t.length > 3 ? 27 : 21), 728, 21, 'left', 0.8);
+  });
+  // Right: the link gauge. Its needle is a layer of its own.
+  g.save(); g.translate(GAUGE.x, GAUGE.y);
+  g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = 18; g.shadowOffsetY = 6;
+  g.fillStyle = metal(g, r, 60, 120); g.beginPath(); g.arc(0, 0, 104, 0, 7); g.fill();
+  g.shadowColor = 'transparent';
+  g.fillStyle = '#0b0a09'; g.beginPath(); g.arc(0, 0, 90, 0, 7); g.fill();
+  for (let i = 0; i <= 24; i++) {
+    const a = ((-210 + i * 10) * Math.PI) / 180, big = i % 4 === 0, r1 = 82, r2 = big ? 64 : 72;
+    g.strokeStyle = i >= 20 ? '#6FDC9F' : PAINT; g.globalAlpha = big ? 0.95 : 0.6; g.lineWidth = big ? 4 : 2;
+    g.beginPath(); g.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); g.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); g.stroke();
+  }
+  g.globalAlpha = 1; g.restore();
+  stencil(g, r, 'LINK', GAUGE.x - 24, GAUGE.y + 62, 20, 'left', 0.7);
+  for (let i = 0; i < 70; i++) { const x = r() * 1280, y = r() * 800, a = (r() - 0.5) * 0.4, l = 8 + r() * 50; g.strokeStyle = `rgba(255,236,214,${0.05 + r() * 0.12})`; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  // The light: from the instruments up; the corners fall away.
+  g.globalCompositeOperation = 'overlay';
+  const light = g.createRadialGradient(640, 600, 80, 640, 520, 860);
+  light.addColorStop(0, 'rgba(255,226,196,0.45)'); light.addColorStop(0.55, 'rgba(128,128,128,0)'); light.addColorStop(1, 'rgba(0,0,0,0.8)');
+  g.fillStyle = light; g.fillRect(0, 0, 1280, 800);
+  // The glass, cut out; then its rim and the two pillars across it.
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; glass(); g.fill();
+  g.globalCompositeOperation = 'source-over';
+  for (const [x1, x2] of [[486, 462], [794, 818]]) {
+    const s = g.createLinearGradient(x1 - 12, 0, x1 + 12, 0); s.addColorStop(0, '#15130f'); s.addColorStop(0.4, '#5a544c'); s.addColorStop(1, '#1b1917');
+    g.fillStyle = s; g.beginPath(); g.moveTo(x1 - 9, 60); g.lineTo(x1 + 9, 60); g.lineTo(x2 + 12, 456); g.lineTo(x2 - 12, 456); g.closePath(); g.fill();
+  }
+  g.lineJoin = 'round'; glass();
+  g.strokeStyle = '#12100e'; g.lineWidth = 24; g.stroke();
+  g.strokeStyle = '#3a3631'; g.lineWidth = 14; g.stroke();
+  g.strokeStyle = 'rgba(255,236,214,0.22)'; g.lineWidth = 2; g.stroke();
 }
