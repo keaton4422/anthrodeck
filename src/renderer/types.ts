@@ -276,6 +276,8 @@ declare global {
       previewDetectDev: () => Promise<number | null>;
       // Local voice (whisper)
       voiceLocalStatus: () => Promise<LocalVoiceStatus>;
+      soundsGet: () => Promise<{ choices: string[]; picked: string }>;
+      soundsPick: (name: string) => Promise<{ choices: string[]; picked: string }>;
       voiceDownloadModel: () => Promise<{ ok: boolean; message: string }>;
       voiceTranscribe: (wav: ArrayBuffer, names?: string[], draft?: boolean) => Promise<string | null>;
       // Flashcards

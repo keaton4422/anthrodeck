@@ -345,6 +345,7 @@ export function SettingsPanel({
               />
               <ToggleRow label="Haptics" hint="Controller rumble on tool success, errors and finished messages." value={haptics} onChange={() => onHapticsChange(!haptics)} />
               <ToggleRow label="Sound Cues" hint="A chime when Claude finishes, a low tone on errors." value={sound} onChange={() => onSoundChange(!sound)} />
+              <FinishedSoundRow />
             </section>
 
             <section>
@@ -525,6 +526,39 @@ function LocalVoiceRow({ onChanged }: { onChanged: () => void }) {
         </button>
       )}
       {msg && <div style={{ fontSize: 12, color: '#8A8A8A' }}>{msg}</div>}
+    </div>
+  );
+}
+
+// ─── Finished sound ────────────────────────────────────────────────────────────
+// Only with the pilot's own sound files to pick from (in `sounds/choices` in the app's data folder).
+export const soundName = (file: string): string =>
+  file === 'buzz' ? 'Buzz' : file.split(/[-_ ]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+function FinishedSoundRow() {
+  const [s, setS] = useState<{ choices: string[]; picked: string } | null>(null);
+  useEffect(() => { window.electronAPI.soundsGet().then(setS).catch(() => setS(null)); }, []);
+  if (!s || !s.choices.length) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div>
+        <div style={{ fontSize: 16, color: '#ECECEC', fontWeight: 600 }}>Finished Sound</div>
+        <div style={{ fontSize: 14, color: '#8A8A8A', marginTop: 3, lineHeight: 1.45 }}>What plays when a session finishes. Picking one plays it.</div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {[...s.choices, 'buzz'].map((name) => {
+          const on = name === s.picked;
+          return (
+            <button
+              key={name}
+              aria-pressed={on}
+              onClick={() => { void window.electronAPI.soundsPick(name).then(setS); }}
+              style={{ ...linkBtn, color: on ? '#CC785C' : '#9A9A9A', borderColor: on ? '#CC785C' : '#3A3A3A' }}
+            >
+              {on ? '● ' : ''}{soundName(name)}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

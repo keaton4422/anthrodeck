@@ -60,3 +60,40 @@ describe('the chime', () => {
     expect(Math.max(...dull(Array.from({ length: 4410 }, (_, k) => 9000 * buzz(bursts, k / 44100))).map(Math.abs))).toBeLessThan(32000);
   });
 });
+
+describe('the pilot\'s own sounds', () => {
+  it('play in place of the built-in ones when the file is there', async () => {
+    const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+    const { ownSound, setSoundDir } = await import('../pings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adk-sounds-'));
+    setSoundDir(dir);
+    expect(ownSound('done')).toBeNull();
+    fs.writeFileSync(path.join(dir, 'finished.wav'), Buffer.alloc(20));      // not a sound: too short
+    expect(ownSound('done')).toBeNull();
+    fs.writeFileSync(path.join(dir, 'finished.wav'), Buffer.alloc(4000));
+    expect(ownSound('done')).toBe(path.join(dir, 'finished.wav'));
+    expect(ownSound('ask')).toBeNull();
+    fs.rmSync(dir, { recursive: true });
+  });
+  it('lets the pilot pick the finished sound from their own files, the Game Boy one first', async () => {
+    const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+    const { BUZZ, finishedSound, ownSound, pickFinished, setSoundDir, soundChoices } = await import('../pings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adk-sounds-'));
+    setSoundDir(dir); pickFinished(null);
+    expect(soundChoices()).toEqual([]);
+    expect(finishedSound()).toBe(BUZZ);
+    fs.mkdirSync(path.join(dir, 'choices'));
+    for (const n of ['a-tune.wav', 'wii-sports.wav', 'game-boy.wav']) fs.writeFileSync(path.join(dir, 'choices', n), Buffer.alloc(4000));
+    fs.writeFileSync(path.join(dir, 'choices', 'notes.txt'), 'x');
+    expect(soundChoices()).toEqual(['game-boy', 'a-tune', 'wii-sports']);
+    expect(ownSound('done')).toBe(path.join(dir, 'choices', 'game-boy.wav'));      // nothing picked yet
+    pickFinished('wii-sports');
+    expect(ownSound('done')).toBe(path.join(dir, 'choices', 'wii-sports.wav'));
+    pickFinished(BUZZ);
+    expect(ownSound('done')).toBeNull();                                           // the built-in one
+    pickFinished('gone');                                                          // a pick whose file was removed
+    expect(finishedSound()).toBe('game-boy');
+    expect(ownSound('ask')).toBeNull();
+    fs.rmSync(dir, { recursive: true });
+  });
+});
