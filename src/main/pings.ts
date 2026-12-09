@@ -77,8 +77,22 @@ export class PingGate {
   }
 }
 
+// The pilot's own sounds, if they've put any in this folder (index.ts sets it: `sounds` in the app's data
+// folder): `finished.wav` and `needs-you.wav` play in place of the built-in ones. Theirs to choose and keep;
+// nothing in there ships with AnthroDeck.
+let ownDir: string | null = null;
+export const setSoundDir = (dir: string): void => { ownDir = dir; };
+export const OWN_NAME: Record<PingKind, string> = { ask: 'needs-you.wav', done: 'finished.wav' };
+export function ownSound(kind: PingKind): string | null {
+  if (!ownDir) return null;
+  const file = path.join(ownDir, OWN_NAME[kind]);
+  try { return fs.statSync(file).size > 44 ? file : null; } catch { return null; }
+}
+
 // Written once per kind as a WAV.
 function chimeFile(kind: PingKind): string {
+  const own = ownSound(kind);
+  if (own) return own;
   const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-4.wav`);
   if (fs.existsSync(file)) return file;
   const rate = 44100;

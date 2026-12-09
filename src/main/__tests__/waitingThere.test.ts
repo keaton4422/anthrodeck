@@ -60,3 +60,19 @@ describe('the chime', () => {
     expect(Math.max(...dull(Array.from({ length: 4410 }, (_, k) => 9000 * buzz(bursts, k / 44100))).map(Math.abs))).toBeLessThan(32000);
   });
 });
+
+describe('the pilot\'s own sounds', () => {
+  it('play in place of the built-in ones when the file is there', async () => {
+    const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+    const { ownSound, setSoundDir } = await import('../pings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adk-sounds-'));
+    setSoundDir(dir);
+    expect(ownSound('done')).toBeNull();
+    fs.writeFileSync(path.join(dir, 'finished.wav'), Buffer.alloc(20));      // not a sound: too short
+    expect(ownSound('done')).toBeNull();
+    fs.writeFileSync(path.join(dir, 'finished.wav'), Buffer.alloc(4000));
+    expect(ownSound('done')).toBe(path.join(dir, 'finished.wav'));
+    expect(ownSound('ask')).toBeNull();
+    fs.rmSync(dir, { recursive: true });
+  });
+});
