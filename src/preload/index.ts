@@ -290,6 +290,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ── Local voice (whisper) ─────────────────────────────────────────────────
   voiceLocalStatus: () => ipcRenderer.invoke('voice:local-status'),
+  soundsGet: () => ipcRenderer.invoke('sounds:get'),
+  soundsPick: (name: string) => ipcRenderer.invoke('sounds:pick', name),
   voiceDownloadModel: () => ipcRenderer.invoke('voice:download-model'),
   voiceTranscribe: (wav: ArrayBuffer, names?: string[], draft?: boolean) => ipcRenderer.invoke('voice:transcribe', wav, names, draft),
 

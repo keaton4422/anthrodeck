@@ -75,4 +75,25 @@ describe('the pilot\'s own sounds', () => {
     expect(ownSound('ask')).toBeNull();
     fs.rmSync(dir, { recursive: true });
   });
+  it('lets the pilot pick the finished sound from their own files, the Game Boy one first', async () => {
+    const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+    const { BUZZ, finishedSound, ownSound, pickFinished, setSoundDir, soundChoices } = await import('../pings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adk-sounds-'));
+    setSoundDir(dir); pickFinished(null);
+    expect(soundChoices()).toEqual([]);
+    expect(finishedSound()).toBe(BUZZ);
+    fs.mkdirSync(path.join(dir, 'choices'));
+    for (const n of ['a-tune.wav', 'wii-sports.wav', 'game-boy.wav']) fs.writeFileSync(path.join(dir, 'choices', n), Buffer.alloc(4000));
+    fs.writeFileSync(path.join(dir, 'choices', 'notes.txt'), 'x');
+    expect(soundChoices()).toEqual(['game-boy', 'a-tune', 'wii-sports']);
+    expect(ownSound('done')).toBe(path.join(dir, 'choices', 'game-boy.wav'));      // nothing picked yet
+    pickFinished('wii-sports');
+    expect(ownSound('done')).toBe(path.join(dir, 'choices', 'wii-sports.wav'));
+    pickFinished(BUZZ);
+    expect(ownSound('done')).toBeNull();                                           // the built-in one
+    pickFinished('gone');                                                          // a pick whose file was removed
+    expect(finishedSound()).toBe('game-boy');
+    expect(ownSound('ask')).toBeNull();
+    fs.rmSync(dir, { recursive: true });
+  });
 });

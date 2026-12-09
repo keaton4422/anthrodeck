@@ -78,15 +78,40 @@ export class PingGate {
 }
 
 // The pilot's own sounds, if they've put any in this folder (index.ts sets it: `sounds` in the app's data
-// folder): `finished.wav` and `needs-you.wav` play in place of the built-in ones. Theirs to choose and keep;
-// nothing in there ships with AnthroDeck.
+// folder). Theirs to choose and keep; nothing in there ships with AnthroDeck.
+//   choices/*.wav   sounds to pick from in Settings for a session that finished
+//   finished.wav, needs-you.wav   play in place of the built-in ones, with nothing picked
 let ownDir: string | null = null;
 export const setSoundDir = (dir: string): void => { ownDir = dir; };
 export const OWN_NAME: Record<PingKind, string> = { ask: 'needs-you.wav', done: 'finished.wav' };
+const sound = (file: string): string | null => {
+  try { return fs.statSync(file).size > 44 ? file : null; } catch { return null; }
+};
+export const BUZZ = 'buzz';            // the built-in one
+const FIRST = 'game-boy';              // picked until the pilot picks another, when it's there
+export function soundChoices(): string[] {
+  if (!ownDir) return [];
+  try {
+    return fs.readdirSync(path.join(ownDir, 'choices')).filter((f) => /\.wav$/i.test(f) && sound(path.join(ownDir!, 'choices', f)))
+      .map((f) => f.replace(/\.wav$/i, '')).filter((n) => n !== BUZZ).sort((x, y) => Number(y === FIRST) - Number(x === FIRST) || x.localeCompare(y));
+  } catch { return []; }
+}
+// What plays for a finished session: the pilot's pick if it's still there, else the first choice, else the buzz.
+let picked: string | null = null;
+export const pickFinished = (name: string | null): void => { picked = name; };
+export function finishedSound(): string {
+  const all = soundChoices();
+  if (picked === BUZZ || (picked && all.includes(picked))) return picked;
+  return all.includes(FIRST) ? FIRST : BUZZ;
+}
 export function ownSound(kind: PingKind): string | null {
   if (!ownDir) return null;
-  const file = path.join(ownDir, OWN_NAME[kind]);
-  try { return fs.statSync(file).size > 44 ? file : null; } catch { return null; }
+  if (kind === 'done') {
+    const name = finishedSound();
+    if (name !== BUZZ) return path.join(ownDir, 'choices', `${name}.wav`);
+    if (picked === BUZZ) return null;
+  }
+  return sound(path.join(ownDir, OWN_NAME[kind]));
 }
 
 // Written once per kind as a WAV.

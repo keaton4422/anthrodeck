@@ -9,7 +9,7 @@ import Store from 'electron-store';
 import { autoUpdater } from 'electron-updater';
 import Anthropic from '@anthropic-ai/sdk';
 import { liveEvents, registerEngineIpc } from './engine/bridge';
-import { chime, news, pingKind, type Heard, PingGate, setSoundDir } from './pings';
+import { chime, finishedSound, news, pickFinished, pingKind, type Heard, PingGate, setSoundDir, soundChoices } from './pings';
 import type { LiveStatus } from '../renderer/types';
 import { ancestors, canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
 import { readBattery } from './battery';
@@ -187,6 +187,16 @@ beside?.start();
 // game is on screen, the chime, and the reason once AnthroDeck is back.
 const gate = new PingGate();
 app.whenReady().then(() => setSoundDir(path.join(app.getPath('userData'), 'sounds'))).catch(() => {});
+// Settings → Finished Sound: the pilot's own files to pick from, and the pick, which plays as it's made.
+pickFinished((store.get('finishedSound') as string | undefined) ?? null);
+const sounds = () => ({ choices: soundChoices(), picked: finishedSound() });
+ipcMain.handle('sounds:get', sounds);
+ipcMain.handle('sounds:pick', (_e, name: string) => {
+  store.set('finishedSound', String(name));
+  pickFinished(String(name));
+  chime('done');
+  return sounds();
+});
 function tellPilot(why: string, ref?: string): void {
   const here = !beside || beside.state().shown;
   if (here && ref && claudePage?.onScreen() === ref) return;   // they're looking at it
