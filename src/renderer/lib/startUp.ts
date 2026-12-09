@@ -4,7 +4,7 @@ export const SUIT_MS = 2000;       // putting the suit on, before the cockpit's 
 export const LEAST_MS = 5200;      // long enough to see it through when everything answers at once
 export const MOST_MS = 30_000;     // then in anyway: Home shows the last known sessions and says so
 export const FULL_MS = 700;        // from wherever it is to full power
-export const LAUNCH_MS = 1500;     // out of the bay, and into the main display
+export const LAUNCH_MS = 1900;     // out of the bay, and into the main display
 const HOLD = 0.9;
 const RISE_MS = 4200;
 
@@ -35,6 +35,11 @@ export const ENGINES = 4;
 export const enginesOn = (switches: number): number => Math.min(ENGINES, Math.floor(switches / 3));
 export const jolt = (ms: number): number => (ms < 0 || ms > 1200 ? 0 : Math.exp(-ms / 240) * Math.cos(ms / 17));
 export const needle = (ms: number): number => (ms <= 0 ? 0 : 1 - Math.exp(-ms / 420) * Math.cos(ms / 130));
+
+// Out of the bay, then into the main display: both start and end gently. `launch`: 0 to 1.
+const smooth = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * c * (c * (c * 6 - 15) + 10); };
+export const surgeOf = (launch: number): number => smooth(launch / 0.72);
+export const leanOf = (launch: number): number => Math.max(0, Math.min(1, (launch - 0.5) / 0.5)) ** 2.4;
 
 // The suit first: its plates lock in and its core charges, then the visor clears on the cockpit.
 export const charged = (t: number): number => Math.max(0, Math.min(1, (t - 800) / (SUIT_MS - 1000)));

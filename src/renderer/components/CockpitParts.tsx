@@ -1,5 +1,5 @@
+import { memo, useEffect, useRef, useState } from 'react';
 import { C, STATUS } from '../lib/ui';
-import { needle } from '../lib/startUp';
 
 // The start-up cockpit's physical parts (StartUp.tsx), made to look built rather than drawn on a screen: worn
 // metal, toggles that snap over, bulbs that flicker as they warm, needles that kick and settle, and the
@@ -70,24 +70,26 @@ export function Toggle({ x, i, flipped, onFlip }: { x: number; i: number; flippe
   );
 }
 
-// An engine's dial: printed face, glass, and a needle on a spring.
-export function Dial({ x, y, r, n, since, throttle, t }: { x: number; y: number; r: number; n: number; since: number | null; throttle: number; t: number }) {
-  const v = since === null ? 0 : Math.min(1, needle(since) * (0.62 + throttle * 0.3) + Math.sin(t / 47 + n * 2) * 0.008);
+// An engine's dial: printed face and glass. Its needle is a layer of its own (StartUp's Needle).
+export const DialFace = memo(function DialFace({ x, y, r, n, on }: { x: number; y: number; r: number; n: number; on: boolean }) {
   const at = (p: number, d: number) => { const a = ((140 + 260 * p) * Math.PI) / 180; return `${(Math.cos(a) * d).toFixed(1)} ${(Math.sin(a) * d).toFixed(1)}`; };
   return (
     <g transform={`translate(${x} ${y})`}>
       <circle r={r + 5} fill="#4b443d" stroke="#0c0b0a" strokeWidth="2.5" />
-      <circle r={r} fill={since === null ? '#15120f' : '#2b1d13'} style={{ transition: 'fill 0.5s' }} />
-      {Array.from({ length: 11 }, (_, i) => <path key={i} d={`M${at(i / 10, r - 3)} L${at(i / 10, r - (i % 5 ? 7 : 10))}`} stroke={i > 8 ? '#E98E64' : '#E9DCCB'} strokeWidth={i % 5 ? 1.2 : 2.2} opacity={since === null ? 0.35 : 0.95} />)}
-      <text y={r * 0.62} textAnchor="middle" fontSize="10" fill="#E9DCCB" opacity={since === null ? 0.35 : 0.9}>{n}</text>
-      <path d={`M${at(v + 0.69, 5)} L${at(v, r - 5)}`} stroke="#FF8A5C" strokeWidth="2.8" strokeLinecap="round" /><circle r="4.2" fill="#1a1614" stroke="#6f675e" strokeWidth="1.2" />
-      <path d={`M${-r * 0.7} ${-r * 0.45} Q0 ${-r * 1.1} ${r * 0.7} ${-r * 0.45} Q0 ${-r * 0.6} ${-r * 0.7} ${-r * 0.45}`} fill="#fff" opacity="0.09" />
+      <circle r={r} fill={on ? '#3a2617' : '#15120f'} style={{ transition: 'fill 0.5s' }} />
+      <g opacity={on ? 0.95 : 0.35} style={{ transition: 'opacity 0.5s' }}>
+        {Array.from({ length: 11 }, (_, i) => <path key={i} d={`M${at(i / 10, r - 3)} L${at(i / 10, r - (i % 5 ? 7 : 10))}`} stroke={i > 8 ? '#E98E64' : '#E9DCCB'} strokeWidth={i % 5 ? 1.2 : 2.2} />)}
+        <text y={r * 0.62} textAnchor="middle" fontSize="10" fill="#E9DCCB">{n}</text>
+      </g>
+      <circle r="4.2" fill="#1a1614" stroke="#6f675e" strokeWidth="1.2" />
     </g>
   );
-}
+});
 
-// Little lamps that go about their business, each at its own slow pace.
-export function Blinkers({ x, y, side, power, t }: { x: number; y: number; side: number; power: number; t: number }) {
+// Little lamps that go about their business, each at its own slow pace: looked at a few times a second.
+export const Blinkers = memo(function Blinkers({ x, y, side, power }: { x: number; y: number; side: number; power: number }) {
+  const [t, setT] = useState(0);
+  useEffect(() => { const id = window.setInterval(() => setT((n) => n + 260), 260); return () => window.clearInterval(id); }, []);
   const tones = ['#FFE3C8', C.clay, STATUS.working, '#FFE3C8', STATUS.needs, C.clay];
   return (
     <g>
@@ -95,34 +97,54 @@ export function Blinkers({ x, y, side, power, t }: { x: number; y: number; side:
       {Array.from({ length: 24 }, (_, i) => {
         const h = (i * 37 + side * 53) % 24;
         const on = power > 0.12 + h * 0.026 && Math.sin(t / (420 + h * 46) + h * 1.7) > -0.35;
-        return <rect key={i} x={x + (i % 8) * 28.4} y={y + Math.floor(i / 8) * 14.5} width="23" height="10" rx="2" fill={on ? tones[h % 6] : '#2a231e'} style={{ transition: 'fill 0.16s' }} />;
+        return <rect key={i} x={x + (i % 8) * 28.4} y={y + Math.floor(i / 8) * 14.5} width="23" height="10" rx="2" fill={on ? tones[h % 6] : '#2a231e'} />;
       })}
     </g>
   );
-}
+});
 
 // The targeting scope: swings down on its arm, an orange tube with the way out running at the pilot and two
-// bars that close in with the power (`gap`, 1 to 0). They only meet once the sessions are in.
-export function Scope({ out, gap, power, t }: { out: boolean; gap: number; power: number; t: number }) {
-  const run = (t / 1400) % 1, locked = gap === 0;
+// bars that close in with the power (`gap`, 1 to 0). They only meet once the sessions are in. The tube is a
+// small canvas; the rest is drawn once and swung by the compositor (global.css).
+export const Scope = memo(function Scope({ out, gap, power }: { out: boolean; gap: number; power: number }) {
+  const tube = useRef<HTMLCanvasElement>(null), want = useRef({ gap, power });
+  want.current = { gap, power };
+  useEffect(() => {
+    const g = tube.current?.getContext('2d');
+    if (!g || !out) return undefined;
+    let raf = 0, shown = 1;
+    const draw = (now: number) => {
+      raf = requestAnimationFrame(draw);
+      shown += (want.current.gap - shown) * 0.09;
+      const locked = want.current.gap === 0 && shown < 0.03;
+      g.setTransform(1, 0, 0, 1, 78, 62);
+      g.fillStyle = 'rgba(29,15,6,0.5)';           // the last picture fades, as a tube's does
+      g.fillRect(-78, -62, 156, 124);
+      g.strokeStyle = g.fillStyle = PHOSPHOR;
+      const path = (alpha: number, width: number, ...p: number[]) => { g.globalAlpha = alpha; g.lineWidth = width; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.stroke(); };
+      for (const k of [-3, -2, -1, 1, 2, 3]) path(0.5, 1.4, k * 4, -8, k * 46, 62);
+      for (let i = 0; i < 6; i++) { const z = ((i + (now / 1400) % 1) / 6) ** 2.4; path(0.2 + z * 0.6, 1.4, -12 - z * 126, -8 + z * 70, 12 + z * 126, -8 + z * 70); }
+      for (const s of [-1, 1]) path(1, locked ? 4 : 3, s * (9 + shown * 56), -38, s * (9 + shown * 56), 30);
+      g.globalAlpha = 1;
+      if (locked) { g.lineWidth = 2.5; g.strokeRect(-18, -26, 36, 36); }
+      g.font = '13px "JetBrains Mono", monospace';
+      g.textAlign = 'left'; g.fillText('LINK', -66, -46);
+      g.textAlign = 'right'; g.fillText(locked ? 'LOCK' : String(Math.round(want.current.power * 100)), 66, -46);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [out]);
   return (
-    <g className="ad-scope" style={{ transform: `rotate(${out ? 0 : -78}deg)` }}>
-      <path d="M1122 60 L1040 176" stroke="#26221e" strokeWidth="17" strokeLinecap="round" /><path d="M1118 60 L1036 176" stroke="#6f675e" strokeWidth="4" strokeLinecap="round" />
-      <circle cx="1122" cy="60" r="15" fill="#4b443d" stroke="#0c0b0a" strokeWidth="3" /><Screw x={1122} y={60} turn={50} />
-      <rect x="930" y="172" width="196" height="164" rx="12" fill="url(#su-dash)" stroke="#0c0b0a" strokeWidth="3" /><rect x="930" y="172" width="196" height="164" rx="12" fill="url(#su-wear)" />
-      {[[941, 183, 10], [1115, 183, 70], [941, 325, 130], [1115, 325, 40]].map(([x, y, a]) => <Screw key={`${x}${y}`} x={x} y={y} turn={a} />)}
-      <svg x="950" y="192" width="156" height="124" viewBox="-78 -62 156 124">
-        <rect x="-78" y="-62" width="156" height="124" rx="14" fill="#1d0f06" />
-        <g stroke={PHOSPHOR} fill="none" strokeWidth="1.5" opacity={out ? 1 : 0} style={{ transition: 'opacity 0.5s 0.45s' }}>
-          {[-3, -2, -1, 1, 2, 3].map((k) => <path key={k} d={`M${k * 4} -8 L${k * 46} 62`} opacity="0.6" />)}
-          {Array.from({ length: 6 }, (_, i) => { const z = ((i + run) / 6) ** 2.4; return <path key={i} d={`M${-12 - z * 126} ${-8 + z * 70} H${12 + z * 126}`} opacity={0.25 + z * 0.6} />; })}
-          <path d="M-78 -8 H-12 M12 -8 H78" opacity="0.5" />
-          {[-1, 1].map((s) => <path key={s} d={`M${s * (9 + gap * 56)} -44 V30`} strokeWidth={locked ? 4 : 3} />)}
-          {locked && <rect x="-18" y="-26" width="36" height="36" strokeWidth="2.5" />}
-          <g stroke="none" fill={PHOSPHOR} fontSize="13"><text x="-66" y="-45">LINK</text><text x="66" y="-45" textAnchor="end">{locked ? 'LOCK' : `${Math.round(power * 100)}`}</text></g>
-        </g>
-        <rect x="-78" y="-62" width="156" height="124" rx="14" fill="url(#su-lines)" /><path d="M-66 -50 Q0 -66 66 -50 Q10 -40 -66 -22 Z" fill="#fff" opacity="0.06" />
+    <div className="ad-scope" style={{ position: 'absolute', left: 900, top: 30, width: 260, height: 330, transform: `rotate(${out ? 0 : -78}deg)` }}>
+      <svg width="260" height="330" viewBox="900 30 260 330" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+        <path d="M1122 60 L1040 176" stroke="#26221e" strokeWidth="17" strokeLinecap="round" /><path d="M1118 60 L1036 176" stroke="#6f675e" strokeWidth="4" strokeLinecap="round" />
+        <circle cx="1122" cy="60" r="15" fill="#4b443d" stroke="#0c0b0a" strokeWidth="3" /><Screw x={1122} y={60} turn={50} />
+        <rect x="930" y="172" width="196" height="164" rx="12" fill="url(#su-dash)" stroke="#0c0b0a" strokeWidth="3" /><rect x="930" y="172" width="196" height="164" rx="12" fill="url(#su-wear)" />
+        {[[941, 183, 10], [1115, 183, 70], [941, 325, 130], [1115, 325, 40]].map(([x, y, a]) => <Screw key={`${x}${y}`} x={x} y={y} turn={a} />)}
+        <rect x="946" y="188" width="164" height="132" rx="16" fill="#0a0604" />
       </svg>
-    </g>
+      <canvas ref={tube} width="156" height="124" style={{ position: 'absolute', left: 50, top: 162, borderRadius: 14, background: '#1d0f06' }} />
+      <svg width="156" height="124" viewBox="-78 -62 156 124" style={{ position: 'absolute', left: 50, top: 162 }}><rect x="-78" y="-62" width="156" height="124" rx="14" fill="url(#su-lines)" /><path d="M-66 -50 Q0 -66 66 -50 Q10 -40 -66 -22 Z" fill="#fff" opacity="0.06" /></svg>
+    </div>
   );
-}
+});

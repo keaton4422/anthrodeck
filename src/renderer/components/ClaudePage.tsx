@@ -37,7 +37,7 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
   const [stage, setStage] = useState(0);
   useEffect(() => window.electronAPI.onClaudeStage(setStage), []);
 
-  const flipped = useRef(false);     // came from the session beside it: the loader only comes up if the page isn't there at once
+  const flipped = useRef(false);     // came from the session beside it: the loader's quicker version
   useEffect(() => {
     setStage(0);
     const el = spot.current;
@@ -78,7 +78,7 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
         {session.ref
-          ? <TermLoader key={session.ref} stage={stage} hold={flipped.current ? 350 : 0} command={`claude open "${session.name}"`} steps={['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
+          ? <TermLoader key={session.ref} stage={stage} quick={flipped.current} command={flipped.current ? `claude switch "${session.name}"` : `claude open "${session.name}"`} steps={flipped.current ? ['switching sessions', 'catching up'] : ['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
           : session.env
             ? <TermLoader key={session.env} leaving={stage === 3} command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
             : null}
