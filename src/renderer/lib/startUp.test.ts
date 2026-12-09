@@ -1,26 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { away, boot, lit, shake, travel, BAR_MS, CRACK_MS, HOLD_MS, LEAST_MS, MOST_MS, SETTLE_MS, SLIDE_MS, TURN_MS } from './startUp';
+import { away, boot, lit, shake, travel, BAR_MS, CRACK_MS, HOLD_MS, LEAST_MS, MOST_MS, PUSH_MS, SETTLE_MS, SLIDE_MS, TURN_MS } from './startUp';
 
-const REST = SETTLE_MS + TURN_MS + 80 + CRACK_MS + HOLD_MS + SLIDE_MS;
+const REST = SETTLE_MS + TURN_MS + CRACK_MS + HOLD_MS + SLIDE_MS * 0.6 + PUSH_MS;
 
 describe('the start-up doors', () => {
   it('stay shut until the sessions are in', () => {
     const s = boot(20_000, null);
-    expect([s.bars, s.ready, s.turn, s.open, s.done]).toEqual([2, false, 0, 0, false]);
+    expect([s.bars, s.ready, s.open, s.push, s.done]).toEqual([2, false, 0, 0, false]);
   });
   it('take about three seconds when everything answers at once, and go as soon as it does after that', () => {
-    expect(boot(LEAST_MS - 1, 100).ready).toBe(false);
+    expect(boot(LEAST_MS + SETTLE_MS - 1, 100).ready).toBe(false);
     expect(boot(LEAST_MS + REST, 100).done).toBe(true);
     expect(LEAST_MS + REST).toBeLessThan(3200);
     expect(boot(9000 + REST - 1, 9000).done).toBe(false);
     expect(boot(9000 + REST, 9000).done).toBe(true);
   });
   it('open anyway after a while', () => { expect(boot(MOST_MS + REST, null).done).toBe(true); });
-  it('throw the bars one at a time, the wheel past its stop and back, and the doors only ever wider', () => {
+  it('throw the switches one at a time, open only ever wider, and push through as the shutters clear', () => {
     expect([0, BAR_MS[0], BAR_MS[1]].map((t) => boot(t, null).bars)).toEqual([0, 1, 2]);
-    const turns = Array.from({ length: 60 }, (_, i) => boot(LEAST_MS + SETTLE_MS + i * 10, 0).turn);
-    expect(Math.max(...turns)).toBeGreaterThan(1.02);
-    expect(boot(LEAST_MS + REST, 0).turn).toBeCloseTo(1, 5);
+    const mid = boot(LEAST_MS + REST - PUSH_MS / 2, 0);
+    expect(mid.open).toBeGreaterThan(0.3);
+    expect(mid.push).toBeCloseTo(0.5, 1);
     let last = -1;
     for (let ms = -50; ms < 1200; ms += 10) { const v = travel(ms); expect(v).toBeGreaterThanOrEqual(last); last = v; }
     expect([travel(0), travel(CRACK_MS + HOLD_MS + SLIDE_MS)]).toEqual([0, 1]);

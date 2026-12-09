@@ -178,11 +178,12 @@ body { font-variant-numeric: tabular-nums; }
 /* The loader between sessions: the terminal comes up, and zooms past as the page takes its place. */
 @keyframes ad-term-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes ad-term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.12); } }
-/* The start-up's blast doors (StartUp.tsx): what's fitted to them. */
-.ad-bar { position: absolute; left: 4px; top: 5px; width: 152px; height: 40px; border-radius: 5px; border: 2px solid #0b0a09; box-sizing: border-box;
-  background: linear-gradient(180deg, #7d766c, #e2dacd 22%, #a39a8e 48%, #4a4540 82%, #2a2724), repeating-linear-gradient(90deg, transparent 0 28px, rgba(0,0,0,0.5) 28px 31px);
-  background-blend-mode: multiply; box-shadow: 0 6px 10px rgba(0,0,0,0.7); will-change: transform; }
-.ad-bar.back { transform: translateX(124px); transition: transform 0.13s cubic-bezier(0.6, 0, 0.9, 0.5); }
+/* The start-up's cockpit (StartUp.tsx): what moves on its dash. */
+.ad-lever { width: 18px; height: 50px; border-radius: 9px 9px 5px 5px; border: 2px solid #0b0a09; box-sizing: border-box; transform-origin: 50% 100%; transform: scaleY(-1);
+  background: linear-gradient(90deg, #5e574f, #efe7da 38%, #a59c90 62%, #3a3632); box-shadow: 0 5px 8px rgba(0,0,0,0.7); transition: transform 0.13s cubic-bezier(0.5, 0, 0.4, 1.9); will-change: transform; }
+.ad-lever.on { transform: none; }
+.ad-needle { width: 6px; height: 78px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #FF9A70, #C96F50); transform-origin: 50% 100%; box-shadow: 0 2px 4px rgba(0,0,0,0.6);
+  transition: transform 0.45s cubic-bezier(0.3, 2.1, 0.5, 1); will-change: transform; }
 .ad-lamp { width: 16px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 35% 30%, #4a443d, #15120f 70%); }
 .ad-lamp.on { background: radial-gradient(circle at 38% 32%, #F2FFF7, #6FDC9F 45%, #2f8f5f); box-shadow: 0 0 14px 4px rgba(111,220,159,0.55); animation: ad-strike 0.3s linear both; }
 .ad-lcd { color: #9BF0C2; text-shadow: 0 0 8px rgba(111,220,159,0.7); letter-spacing: 0.5px; white-space: nowrap; overflow: hidden;
