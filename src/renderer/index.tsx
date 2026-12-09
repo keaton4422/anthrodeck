@@ -1,4 +1,5 @@
 import React from 'react';
+import { SPLASH_MS } from './lib/startUp';
 import { createRoot } from 'react-dom/client';
 import './global.css';
 import App from './App';
@@ -29,5 +30,7 @@ const dropBoot = () => {
   boot.style.opacity = '0';
   setTimeout(() => boot.remove(), 140);
 };
-requestAnimationFrame(dropBoot);
-setTimeout(dropBoot, 1000);
+// Not before it has been up SPLASH_MS: a splash that flashes by reads as a glitch, and a launch with nothing
+// on screen as hung.
+requestAnimationFrame(() => setTimeout(dropBoot, Math.max(0, SPLASH_MS - performance.now())));
+setTimeout(dropBoot, SPLASH_MS + 1500);
