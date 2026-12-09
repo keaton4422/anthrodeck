@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { asksThere } from '../sessionLook';
+import { rcNews, withThere, type RcSession } from '../rcSessions';
+import { pingKind } from '../pings';
+
+describe('a session waiting on its own computer', () => {
+  it('is told by the step it\'s on', () => {
+    for (const s of ['Using computer-use: request access', 'Using computer-use: request_access', 'Using ccd_directory: request_directory', 'Using computer-use: request full control']) {
+      expect(asksThere(s, 1000)).toBe(false);
+      expect(asksThere(s, 6000)).toBe(true);
+    }
+    expect(asksThere('Using computer-use: screenshot', 20_000)).toBe(false);
+    expect(asksThere('Using computer-use: screenshot', 100_000)).toBe(true);
+    expect(asksThere('I should use computer-use: request access before the screenshot', 600_000)).toBe(false);
+    expect(asksThere('Running every suite, then deploying', 3_600_000)).toBe(false);
+  });
+  it('needs the pilot there, first on the list, with the chime for a question', () => {
+    const list: RcSession[] = [{ ref: 'a', name: 'A', status: 'busy' }, { ref: 'b', name: 'B', status: 'busy' }, { ref: 'c', name: 'C', status: 'idle' }];
+    const now = withThere(list, new Set(['b', 'c']));
+    expect(now.map((s) => [s.ref, s.status, !!s.there])).toEqual([['b', 'needs', true], ['a', 'busy', false], ['c', 'idle', false]]);
+    const [n] = rcNews(list, now);
+    expect(n.why).toBe('B needs you on its computer');
+    expect(pingKind(n.why)).toBe('ask');
+  });
+});

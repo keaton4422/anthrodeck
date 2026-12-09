@@ -58,6 +58,11 @@ export const SKIN_CSS = `
   ${S} .tiles-shell { padding-bottom: 2px !important; }
 
   ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }
+  /* Waiting on the computer it runs on, with nothing here to press (claudePage's waitingThere). */
+  ${S}[data-ad-there] .epitaxy-prompt::before {
+    content: 'Needs you on the computer it runs on. This request can only be answered there.';
+    display: block; margin-bottom: 8px; padding: 9px 14px; border-radius: 12px; border: 1.5px solid #6FDC9F; background: #16211b; color: #ECECEC; font-size: 15px; line-height: 20px;
+  }
   /* claude.ai says "archived" also when Remote Control stopped on the session's computer, where it may be waiting. */
   ${S}[data-ad-ended] [data-composer-stand-in] span[aria-atomic="true"] { font-size: 0 !important; }
   ${S}[data-ad-ended] [data-composer-stand-in] span[aria-atomic="true"]::before {
