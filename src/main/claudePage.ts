@@ -10,7 +10,7 @@
 import { BrowserWindow, WebContentsView, session, type Rectangle, type WebContents } from 'electron';
 import { runLogin, type Login } from './claudeLogin';
 import { SKIN_CSS, SKIN_JS } from './pageSkin';
-import { asksThere, parseLook, type RawLook, type SessionLook } from './sessionLook';
+import { asksThere, runsInBackground, parseLook, type RawLook, type SessionLook } from './sessionLook';
 
 export const CLAUDE_CODE_URL = 'https://claude.ai/code';
 export const SIGN_IN_URL = 'https://claude.ai/login';
@@ -275,7 +275,7 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', hint = '';
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', path = location.pathname, hint = '';
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
@@ -499,10 +499,13 @@ export const PAD_JS = `(() => {
       const deny = approval();
       if (deny && deny !== denied) light(deny);
       denied = deny || null;
-      if (lit && !lit.isConnected) light(null);
+      // claude.ai drew the answers again (the ring's button is gone), or this page went to another session:
+      // offer them again. Before, a ring lost that way never came back, and A then did nothing useful.
+      if (location.pathname !== path) { path = location.pathname; offered = ''; }
+      if (lit && !lit.isConnected) { if (lit.matches(CHIP)) offered = ''; light(null); }
       offer(t);
     }
-    if (has && !had) autoAt = t;   // just come to this page: the same goes for a ring that was waiting
+    if (has && !had) { autoAt = t; if (!(lit && lit.isConnected)) offered = ''; }   // just come (back) to this page: the same wait, and the answers offered afresh
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [4, 'L1'], [5, 'R1'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
@@ -946,6 +949,20 @@ export class ClaudePage {
   }
 
   // How each session whose page is loaded (current or kept) is going right now.
+  // The sessions, of the pages loaded, whose turn is over with something still running. The page says so itself.
+  async inBackground(): Promise<string[]> {
+    const pages: [string, WebContentsView][] = [...this.parked.entries()];
+    if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);
+    const out: string[] = [];
+    await Promise.all(pages.map(async ([ref, v]) => {
+      const wc = v.webContents;
+      if (wc.isDestroyed() || !this.settled.has(wc)) return;
+      const text: unknown = await wc.executeJavaScript(`(document.querySelector('[data-testid="transcript-after-rows"]')?.innerText || '').slice(-600)`).catch(() => '');
+      if (typeof text === 'string' && runsInBackground(text)) out.push(ref);
+    }));
+    return out;
+  }
+
   // The sessions, of the pages loaded, that are waiting on the computer they run on (asksThere). The page says so itself.
   private steps = new Map<string, { step: string; since: number }>();
   async waitingThere(): Promise<string[]> {
@@ -1067,7 +1084,7 @@ export class ClaudePage {
     void this.view?.webContents.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adTyping = ${on}` }]).catch(() => {});
     if (this.space) this.place(this.space);
     this.deps.onTypingChanged?.(on);
-    if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 150);
+    if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 60);
   }
 
   // Stepping aside for a card or menu the interface draws where the page is, and back.

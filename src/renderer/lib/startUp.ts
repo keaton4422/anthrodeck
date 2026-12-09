@@ -1,52 +1,46 @@
-// The start-up's clock (components/StartUp.tsx). It's tied to the real wait: power climbs quickly, then ever
-// slower toward HOLD while the sessions are still coming in, and only reaches full once they have.
-export const SUIT_MS = 2000;       // putting the suit on, before the cockpit's own start
-export const LEAST_MS = 5200;      // long enough to see it through when everything answers at once
-export const MOST_MS = 30_000;     // then in anyway: Home shows the last known sessions and says so
-export const FULL_MS = 700;        // from wherever it is to full power
-export const LAUNCH_MS = 1900;     // out of the bay, and into the main display
-const HOLD = 0.9;
-const RISE_MS = 4200;
+// The start-up's clock (components/StartUp.tsx): blast doors over Home. The lights strike, two locking bars
+// go back, and once the sessions are really in the lock wheel turns and the doors haul apart.
+export const BAR_MS = [500, 850] as const;   // when each bar goes back
+export const LEAST_MS = 1200;      // the earliest the lock turns, when everything answers at once
+export const MOST_MS = 30_000;     // then open anyway: Home shows the last known sessions and says so
+export const SETTLE_MS = 120;      // from the sessions being in to the wheel turning
+export const TURN_MS = 420;
+export const CRACK_MS = 150;       // the doors break their seal
+export const HOLD_MS = 110;        // and hang there a moment
+export const SLIDE_MS = 760;       // then go
+const CRACK = 0.03;
 
-export interface BootState { power: number; launch: number; done: boolean }
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
-// `readyAt`: ms into the start-up when the sessions were in (null: not yet).
-export function bootState(t: number, readyAt: number | null): BootState {
-  const climb = (ms: number) => HOLD * (1 - Math.exp(-Math.max(0, ms - SUIT_MS) / RISE_MS));
-  const go = Math.min(MOST_MS, readyAt === null ? MOST_MS : Math.max(readyAt, LEAST_MS));
-  if (t < go) return { power: climb(t), launch: 0, done: false };
-  const from = climb(go);
-  const power = Math.min(1, from + (1 - from) * ((t - go) / FULL_MS));
-  const launch = Math.max(0, Math.min(1, (t - go - FULL_MS) / LAUNCH_MS));
-  return { power, launch, done: launch >= 1 };
+// Work lights striking, as a tube does: 0 dark, 1 lit.
+export function lit(t: number): number {
+  return t < 120 ? 0 : t < 170 ? 0.7 : t < 250 ? 0.15 : t < 300 ? 0.85 : t < 380 ? 0.5 : 1;
 }
 
-// What comes on in the cockpit, and the power it comes on at: the overhead switches one by one, the
-// three displays, the projection on the windshield, and last the light for launch.
-export const SWITCHES = 12;
-export const switchesOn = (power: number): number => Math.max(0, Math.min(SWITCHES, Math.floor((power - 0.03) / 0.062)));
-export const SYSTEMS = { left: 0.14, centre: 0.24, right: 0.38, hud: 0.55, clear: 0.97 } as const;
-export type System = keyof typeof SYSTEMS;
-export const isOn = (s: System, power: number): boolean => power >= SYSTEMS[s];
+// How far apart the doors are, 0 to 1, `ms` after they start: a crack, a held breath, then their weight gets going.
+export function travel(ms: number): number {
+  if (ms <= 0) return 0;
+  if (ms < CRACK_MS) { const p = ms / CRACK_MS; return CRACK * (1 - (1 - p) * (1 - p)); }
+  return CRACK + (1 - CRACK) * clamp((ms - CRACK_MS - HOLD_MS) / SLIDE_MS) ** 1.9;
+}
 
-// Every third switch starts an engine. One catching jolts the cockpit, and its needle kicks past its mark
-// and swings back to it. `ms`: since it caught.
-export const ENGINES = 4;
-export const enginesOn = (switches: number): number => Math.min(ENGINES, Math.floor(switches / 3));
-export const jolt = (ms: number): number => (ms < 0 || ms > 1200 ? 0 : Math.exp(-ms / 240) * Math.cos(ms / 17));
-export const needle = (ms: number): number => (ms <= 0 ? 0 : 1 - Math.exp(-ms / 420) * Math.cos(ms / 130));
+// A knock dying away: for the view's shake after something heavy lands. `ms`: since it did.
+export const shake = (ms: number): number => (ms < 0 || ms > 500 ? 0 : Math.exp(-ms / 80) * Math.cos(ms / 13));
 
-// Out of the bay, then into the main display: both start and end gently. `launch`: 0 to 1.
-const smooth = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * c * (c * (c * 6 - 15) + 10); };
-export const surgeOf = (launch: number): number => smooth(launch / 0.72);
-export const leanOf = (launch: number): number => Math.max(0, Math.min(1, (launch - 0.5) / 0.5)) ** 2.4;
+export interface Boot { lit: number; bars: number; ready: boolean; turn: number; turning: boolean; open: number; done: boolean }
 
-// The suit first: its plates lock in and its core charges, then the visor clears on the cockpit.
-export const charged = (t: number): number => Math.max(0, Math.min(1, (t - 800) / (SUIT_MS - 1000)));
-export const sight = (t: number): number => Math.max(0, Math.min(1, (t - SUIT_MS) / 600));
-// Pilot and machine: how far apart their rings are on the windshield, 1 to 0. They only meet at full power,
-// which takes the sessions being in.
-export const apart = (power: number): number => Math.max(0, Math.min(1, (1 - power) / (1 - SYSTEMS.hud)));
+// `readyAt`: ms into the start-up when the sessions were in (null: not yet).
+export function boot(t: number, readyAt: number | null): Boot {
+  const go = Math.min(MOST_MS, Math.max(readyAt ?? MOST_MS, LEAST_MS));
+  const raw = clamp((t - go - SETTLE_MS) / TURN_MS);
+  // Past its stop and back, as a wheel thrown over by hand.
+  const p = raw - 1, turn = raw <= 0 ? 0 : 1 + 2.9 * p * p * p + 1.9 * p * p;
+  const openMs = t - go - SETTLE_MS - TURN_MS - 80;
+  return {
+    lit: lit(t), bars: (t >= BAR_MS[0] ? 1 : 0) + (t >= BAR_MS[1] ? 1 : 0), ready: t >= go,
+    turn, turning: raw > 0 && raw < 1, open: travel(openMs), done: openMs >= CRACK_MS + HOLD_MS + SLIDE_MS,
+  };
+}
 
 // "11h 52m", "2 days": how long the pilot was away.
 export function away(ms: number): string {

@@ -35,6 +35,7 @@ import { DRIVE_MODE_LABELS, nextDriveMode, normalizeModel } from '../main/engine
 import { useVoice } from './hooks/useVoice';
 import { useLive } from './hooks/useLive';
 import { active, nearby, tabBy, tabsFor } from './lib/tabs';
+import { recentAt } from './lib/activity';
 import { ClaudePage, KeyboardGone, type PageFor } from './components/ClaudePage';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useLocalVoice } from './hooks/useLocalVoice';
@@ -115,8 +116,8 @@ export default function App() {
   useEffect(() => {
     if (!rcOpen?.ref) { setTabs([]); return undefined; }
     let on = true;
-    setTabs((t) => tabsFor(t, rosterNow.current, rcOpen));
-    const read = () => void window.electronAPI.rcSessions().then((r) => { if (on && r.fresh) setTabs((t) => tabsFor(t, r.sessions, rcOpen)); }).catch(() => {});
+    setTabs((t) => tabsFor(t, rosterNow.current, rcOpen, recentAt));
+    const read = () => void window.electronAPI.rcSessions().then((r) => { if (on && r.fresh) setTabs((t) => tabsFor(t, r.sessions, rcOpen, recentAt)); }).catch(() => {});
     read();
     const id = window.setInterval(read, 15_000);
     return () => { on = false; window.clearInterval(id); };
@@ -128,7 +129,15 @@ export default function App() {
     const t = window.setTimeout(() => window.electronAPI.claudePrewarm(ahead.split(' ')), 1500);
     return () => window.clearTimeout(t);
   }, [ahead]);
-  const flipTab = useCallback((by: number) => setRcOpen((open) => (open?.ref ? tabBy(tabs, open.ref, by) : null) ?? open), [tabs]);
+  // One press, one session along: the page and this window can both report the same press as the pad passes
+  // between them, so a second one straight after doesn't count.
+  const flippedAt = useRef(0);
+  const flipTab = useCallback((by: number) => {
+    const now = performance.now();
+    if (now - flippedAt.current < 350) return;
+    flippedAt.current = now;
+    setRcOpen((open) => (open?.ref ? tabBy(tabs, open.ref, by) : null) ?? open);
+  }, [tabs]);
   useEffect(() => window.electronAPI.onClaudeTab(flipTab), [flipTab]);
   // B or Escape in the page itself, or signed in, comes back the same way B here does.
   useEffect(() => window.electronAPI.onClaudeClosed(closeRc), [closeRc]);
@@ -1185,8 +1194,8 @@ export default function App() {
       {/* The one bar, along the bottom (components/StatusBar.tsx). */}
       {boot && homeUp && <StartUp key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} haptics={haptics} onDone={endBoot} />}
       <StatusBar
-        isListening={dictationListening}
-        isTranscribing={transcribing}
+        isListening={!rcOpen && dictationListening}   /* a session's page says so itself, over its box */
+        isTranscribing={!rcOpen && transcribing}
         isStreaming={isStreaming}
         engineReady={engineReady}
         projectPath={projectPath}

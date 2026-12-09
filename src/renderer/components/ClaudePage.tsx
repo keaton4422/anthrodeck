@@ -5,6 +5,7 @@ import { BarHint } from './StatusBar';
 import { C, STATUS } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 import { theirTurn } from '../lib/tabs';
+import { touch } from '../lib/activity';
 import { Glyph } from './Glyph';
 import { TermLoader } from './TermLoader';
 
@@ -15,7 +16,7 @@ import { TermLoader } from './TermLoader';
 // Pad: up/down scroll the conversation; left/right move a ring over the buttons around it (the
 // box's, an approval's, a question's) and A presses it (Deny first on an
 // approval; the page reads those itself, main/claudePage.ts); X puts the cursor in its message box
-// with Steam's keyboard up; the right stick scrolls; L1 and R1 go to the session beside it; B back to Home; the touchscreen works it too.
+// with Steam's keyboard up; the right stick scrolls; L1 and R1, or the Deck's back buttons, go to the session beside it; B back to Home; the touchscreen works it too.
 
 // `engine`: Claude Code's own sign-in on this page instead of a session (main/claudeLogin.ts).
 // `env`: a new task in that folder on one of the pilot's computers (claude.ai's new session page).
@@ -39,6 +40,7 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
 
   const flipped = useRef(false);     // came from the session beside it: the loader's quicker version
   useEffect(() => {
+    if (session.ref) touch(session.ref);   // opened: one to pick back up later (lib/activity)
     setStage(0);
     const el = spot.current;
     if (!el) return;
@@ -100,7 +102,7 @@ function Tabs({ tabs, open, onTab }: { tabs: RcSession[]; open: string; onTab: (
       <span style={{ display: 'flex', alignItems: 'center', opacity: many ? 1 : 0.3 }}><Glyph b="L1" /></span>
       {tabs.slice(from, from + 5).map((t) => {
         const on = t.ref === open;
-        const tone = t.status === 'needs' ? STATUS.needs : t.status === 'busy' ? STATUS.working : theirTurn(t) ? STATUS.turn : '#5a554f';
+        const tone = t.status === 'needs' ? STATUS.needs : t.status === 'busy' ? (t.background ? STATUS.background : STATUS.working) : theirTurn(t) ? STATUS.turn : STATUS.recent;   // the rest are here for being used lately
         return (
           <button key={t.ref} onClick={() => { if (!on) onTab(t); }} tabIndex={-1} style={{
             flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 10px', border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer',

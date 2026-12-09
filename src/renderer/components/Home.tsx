@@ -10,7 +10,7 @@ import { active, theirTurn } from '../lib/tabs';
 import { C, folderName, liveSource, STATUS } from '../lib/ui';
 import { HomeBriefing, type Objective } from './HomeBriefing';
 import { moveBrief } from '../lib/briefing';
-import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
+import { observe, trackOf, lastBusyAt, minutes, recentAt } from '../lib/activity';
 import { keepSessions, lastSessions } from '../lib/lastSessions';
 
 // Home: the cockpit. Every session the pilot is running, on any computer, laid out as a board in
@@ -208,7 +208,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     const list = rcList.filter((r) => !here.has(r.name));
     // Idle ones that just finished a turn (the plugin sent their reply) are the pilot's turn: first.
     const idle = list.filter((r) => r.status === 'idle');
-    return { needs: list.filter((r) => r.status === 'needs'), busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter(theirTurn), ...idle.filter((r) => !theirTurn(r))] };
+    return { needs: list.filter((r) => r.status === 'needs'), busy: list.filter((r) => r.status === 'busy'), idle: [...idle.filter(theirTurn), ...idle.filter((r) => !theirTurn(r)).map((r, i) => ({ r, i, at: recentAt(r.ref) ?? 0 })).sort((a, b) => b.at - a.at || a.i - b.i).map((x) => x.r)] };   // then the recent ones, latest first
   }, [rcList, live]);
   // What needs an answer, then what Claude is working on, then the pilot's turns.
   const left = useMemo<Item[]>(() => {
@@ -357,7 +357,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null, there: r.there }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null, there: r.there, background: r.background, recentAt: recentAt(r.ref) }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -395,12 +395,12 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const busy = item.session.status === 'busy';
               const asks = item.session.status === 'needs';
               return (
-                <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
-                  <Kicker color={asks ? STATUS.needs : busy ? STATUS.working : theirTurn(item.session) ? STATUS.turn : C.faint} pulse={busy || asks}>
-                    {asks ? (item.session.there ? 'Needs You on Your Computer' : 'Needs You') : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
+                <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session) && !recentAt(item.session.ref)} index={i} onClick={go}>
+                  <Kicker color={asks ? STATUS.needs : busy ? (item.session.background ? STATUS.background : STATUS.working) : theirTurn(item.session) ? STATUS.turn : recentAt(item.session.ref) ? STATUS.recent : C.faint} pulse={busy || asks}>
+                    {asks ? (item.session.there ? 'Needs You on Your Computer' : 'Needs You') : busy ? (item.session.background ? 'Running in Background' : 'Working') : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : recentAt(item.session.ref) ? 'Recent' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
-                      const at = t && (busy ? t.busySince : lastBusyAt(t));
+                      const at = (t && (busy ? t.busySince : lastBusyAt(t))) || (busy ? null : recentAt(item.session.ref));
                       return at ? <span style={{ color: C.faint, fontWeight: 500 }}>· {busy ? `for ${minutes(Date.now() - at)}` : `active ${timeAgo(at)}`}</span> : null;
                     })()}
                   </Kicker>

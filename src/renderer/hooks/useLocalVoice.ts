@@ -13,9 +13,9 @@ interface Recording {
 }
 // What the pilot sees of it: hearing them, with the words so far; then writing down the whole of it.
 export type Hearing = { state: 'listening' | 'writing'; level: number; words: string } | null;
-const TAIL_MS = 220;         // kept recording after L2 is let go, so the last word isn't cut off
-const DRAFT_EVERY_MS = 900;  // between one look at the words so far and the next
-const DRAFT_SECONDS = 14;    // of the latest speech, so a long message doesn't slow them down
+const TAIL_MS = 140;         // kept recording after L2 is let go, so the last word isn't cut off
+const DRAFT_EVERY_MS = 550;  // between one look at the words so far and the next
+const DRAFT_SECONDS = 8;     // of the latest speech, so a long message doesn't slow them down
 
 function join(chunks: Float32Array[]): Float32Array {
   const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));

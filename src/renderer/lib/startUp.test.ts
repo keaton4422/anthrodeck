@@ -1,43 +1,35 @@
 import { describe, it, expect } from 'vitest';
-import { away, enginesOn, jolt, needle, apart, bootState, charged, isOn, sight, switchesOn, FULL_MS, LAUNCH_MS, LEAST_MS, MOST_MS, SUIT_MS, SWITCHES } from './startUp';
+import { away, boot, lit, shake, travel, BAR_MS, CRACK_MS, HOLD_MS, LEAST_MS, MOST_MS, SETTLE_MS, SLIDE_MS, TURN_MS } from './startUp';
 
-describe('the start-up after a wake', () => {
-  it('never reaches full power before the sessions are in', () => {
-    expect(bootState(0, null).power).toBe(0);
-    expect(bootState(20_000, null).power).toBeLessThan(0.9);
-    expect(isOn('clear', bootState(MOST_MS - 1, null).power)).toBe(false);
+const REST = SETTLE_MS + TURN_MS + 80 + CRACK_MS + HOLD_MS + SLIDE_MS;
+
+describe('the start-up doors', () => {
+  it('stay shut until the sessions are in', () => {
+    const s = boot(20_000, null);
+    expect([s.bars, s.ready, s.turn, s.open, s.done]).toEqual([2, false, 0, 0, false]);
   });
-  it('plays through once when they answer at once, and launches as soon as they do after that', () => {
-    expect(bootState(LEAST_MS - 1, 200).launch).toBe(0);
-    expect(bootState(LEAST_MS + FULL_MS + LAUNCH_MS, 200).done).toBe(true);
-    expect(bootState(12_000 + FULL_MS, 12_000).power).toBe(1);
-    expect(bootState(12_000 + FULL_MS + LAUNCH_MS, 12_000)).toEqual({ power: 1, launch: 1, done: true });
+  it('take about three seconds when everything answers at once, and go as soon as it does after that', () => {
+    expect(boot(LEAST_MS - 1, 100).ready).toBe(false);
+    expect(boot(LEAST_MS + REST, 100).done).toBe(true);
+    expect(LEAST_MS + REST).toBeLessThan(3200);
+    expect(boot(9000 + REST - 1, 9000).done).toBe(false);
+    expect(boot(9000 + REST, 9000).done).toBe(true);
   });
-  it('lets the pilot in after a while whatever happens', () => {
-    expect(bootState(MOST_MS + FULL_MS + LAUNCH_MS, null).done).toBe(true);
-  });
-  it('only ever climbs', () => {
+  it('open anyway after a while', () => { expect(boot(MOST_MS + REST, null).done).toBe(true); });
+  it('throw the bars one at a time, the wheel past its stop and back, and the doors only ever wider', () => {
+    expect([0, BAR_MS[0], BAR_MS[1]].map((t) => boot(t, null).bars)).toEqual([0, 1, 2]);
+    const turns = Array.from({ length: 60 }, (_, i) => boot(LEAST_MS + SETTLE_MS + i * 10, 0).turn);
+    expect(Math.max(...turns)).toBeGreaterThan(1.02);
+    expect(boot(LEAST_MS + REST, 0).turn).toBeCloseTo(1, 5);
     let last = -1;
-    for (let t = 0; t < 15_000; t += 50) { const p = bootState(t, 9000).power; expect(p).toBeGreaterThanOrEqual(last); last = p; }
-    expect(switchesOn(0)).toBe(0);
-    expect(switchesOn(0.8)).toBe(SWITCHES);
+    for (let ms = -50; ms < 1200; ms += 10) { const v = travel(ms); expect(v).toBeGreaterThanOrEqual(last); last = v; }
+    expect([travel(0), travel(CRACK_MS + HOLD_MS + SLIDE_MS)]).toEqual([0, 1]);
+    expect(travel(CRACK_MS + HOLD_MS)).toBeLessThan(0.05);
   });
-  it('puts the suit on first: charged, then in sight of the cockpit', () => {
-    expect([charged(0), sight(0), bootState(SUIT_MS, null).power]).toEqual([0, 0, 0]);
-    expect(charged(SUIT_MS)).toBe(1);
-    expect(sight(SUIT_MS)).toBe(0);
-    expect(sight(LEAST_MS)).toBe(1);
-  });
-  it('starts an engine with every third switch: a jolt that dies away, a needle that overshoots and settles', () => {
-    expect([0, 2, 3, 8, 12, 14].map(enginesOn)).toEqual([0, 0, 1, 2, 4, 4]);
-    expect(Math.abs(jolt(0))).toBe(1);
-    expect(Math.abs(jolt(1100))).toBeLessThan(0.02);
-    expect(Math.max(...Array.from({ length: 100 }, (_, i) => needle(i * 20)))).toBeGreaterThan(1.1);
-    expect(needle(4000)).toBeCloseTo(1, 2);
-  });
-  it('links pilot and machine only once the sessions are in', () => {
-    expect(apart(bootState(MOST_MS - 1, null).power)).toBeGreaterThan(0.1);
-    expect(apart(1)).toBe(0);
+  it('strike the lights and settle a knock', () => {
+    expect([lit(0), lit(200), lit(1000)]).toEqual([0, 0.15, 1]);
+    expect(Math.abs(shake(0))).toBe(1);
+    expect(Math.abs(shake(400))).toBeLessThan(0.01);
   });
   it('says how long the pilot was away', () => {
     expect([away(90_000), away(42_762_000), away(160_541_000), away(200 * 3_600_000)]).toEqual(['2 min', '11h 53m', '44h 36m', '8 days']);

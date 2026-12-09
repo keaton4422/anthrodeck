@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { asksThere } from '../sessionLook';
-import { rcNews, withThere, type RcSession } from '../rcSessions';
+import { asksThere, runsInBackground } from '../sessionLook';
+import { rcNews, settled, withBackground, withThere, type RcSession } from '../rcSessions';
 import { pingKind } from '../pings';
+
+describe('a session with something still running in the background', () => {
+  it('is told by its page', () => {
+    expect(runsInBackground('1 background command running')).toBe(true);
+    expect(runsInBackground('Done.\n3 background tasks running')).toBe(true);
+    expect(runsInBackground('I left a background command running earlier')).toBe(false);
+    expect(runsInBackground('')).toBe(false);
+  });
+  it('is still at work, not finished, and is told as finished only once that is done too', () => {
+    const idle: RcSession[] = [{ ref: 'a', name: 'A', status: 'idle' }, { ref: 'b', name: 'B', status: 'busy' }];
+    const now = withBackground(idle, new Set(['a', 'b']));
+    expect(now.map((s) => [s.status, !!s.background])).toEqual([['busy', true], ['busy', false]]);
+    expect(rcNews([{ ref: 'a', name: 'A', status: 'busy' }], now)).toEqual([]);
+    const pending = new Set<string>();
+    expect(settled(pending, now, idle)).toEqual([]);
+    expect(settled(pending, idle, idle).map((n) => n.why)).toEqual(['A finished']);
+  });
+});
 
 describe('a session waiting on its own computer', () => {
   it('is told by the step it\'s on', () => {
@@ -10,7 +28,7 @@ describe('a session waiting on its own computer', () => {
       expect(asksThere(s, 6000)).toBe(true);
     }
     expect(asksThere('Using computer-use: screenshot', 20_000)).toBe(false);
-    expect(asksThere('Using computer-use: screenshot', 100_000)).toBe(true);
+    expect(asksThere('Using computer-use: computer batch', 600_000)).toBe(false);
     expect(asksThere('I should use computer-use: request access before the screenshot', 600_000)).toBe(false);
     expect(asksThere('Running every suite, then deploying', 3_600_000)).toBe(false);
   });
@@ -21,5 +39,24 @@ describe('a session waiting on its own computer', () => {
     const [n] = rcNews(list, now);
     expect(n.why).toBe('B needs you on its computer');
     expect(pingKind(n.why)).toBe('ask');
+    expect(pingKind('B lost its connection')).toBe('done');
+  });
+});
+
+describe('the chime', () => {
+  it('is a phone\'s buzz in a speaker: short bursts of 217 Hz pulses with silence between, dulled, never clipped', async () => {
+    const { buzz, dull, lengthOf } = await import('../pings');
+    const bursts: [number, number, number][] = [[0, 4 / 217, 1], [0.1, 4 / 217, 1], [0.2, 4 / 217, 0.5]];
+    const at = (from: number, to: number) => Array.from({ length: 3000 }, (_, i) => buzz(bursts, from + ((to - from) * i) / 3000));
+    expect(buzz(bursts, 0)).toBe(0);
+    expect(Math.max(...at(0.004, 0.014))).toBe(1);
+    expect(at(0.004, 0.014).filter((v) => v > 0).length / 3000).toBeCloseTo(0.125, 1);   // an eighth of each cycle
+    expect(Math.max(...at(0.02, 0.099).map(Math.abs))).toBe(0);
+    expect(Math.max(...at(0.204, 0.214))).toBe(0.5);
+    expect(lengthOf(bursts)).toBeCloseTo(0.2 + 4 / 217 + 0.06, 5);
+    const out = dull([0, 1, 1, 1, 1]);
+    expect(out[1]).toBe(0.25);
+    expect(out[4]).toBeLessThan(1);
+    expect(Math.max(...dull(Array.from({ length: 4410 }, (_, k) => 9000 * buzz(bursts, k / 44100))).map(Math.abs))).toBeLessThan(32000);
   });
 });

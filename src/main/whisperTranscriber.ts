@@ -91,8 +91,9 @@ export function vocabulary(names: string[]): string {
 
 // How much of the model's 30 second window (1500 steps) to work through: the speech and some room
 // after it. Much less than half and it starts repeating itself. 0: all of it.
-export function audioContext(seconds: number): number {
-  return seconds > 24 ? 0 : Math.max(768, Math.ceil((seconds + 3) * 50 / 64) * 64);
+// A draft (the words so far, replaced in a moment) may cut it finer for speed.
+export function audioContext(seconds: number, draft = false): number {
+  return seconds > 24 ? 0 : Math.max(draft ? 512 : 768, Math.ceil((seconds + 3) * 50 / 64) * 64);
 }
 
 // With nothing said, the model can give the words it was primed with back.
@@ -117,7 +118,9 @@ export async function transcribeWav(wav: ArrayBuffer, names: string[] = [], draf
     const threads = String(Math.max(1, Math.min(4, os.cpus().length)));
     const out = await new Promise<string>((resolve, reject) => {
       const child = execFile(cli, ['-m', model, '-f', tmp, '-l', 'en', '-t', threads, '-nt', '-np', '--prompt', prompt,
-        '-ac', String(audioContext((wav.byteLength - 44) / 32_000)), ...(draft ? ['-bs', '1', '-bo', '1'] : [])],
+        // One guess at each word, not five weighed against each other: on the Deck that's a sixth quicker and, over
+        // 208 test words clean and noisy, no less right.
+        '-ac', String(audioContext((wav.byteLength - 44) / 32_000, draft)), '-bs', '1', '-bo', '1'],
       { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => { if (drafting === child) drafting = null; if (err) reject(err); else resolve(stdout); });
       if (draft) drafting = child;

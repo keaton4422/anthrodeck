@@ -15,6 +15,7 @@ import { ancestors, canHandoff, listSteamGames, quitGame, runningAppIds, startHa
 import { readBattery } from './battery';
 import { Beside, canBeside, realDeps } from './beside';
 import { ClaudePage } from './claudePage';
+import { watchBackButtons } from './backButtons';
 import { defaultLocateDeps, locateEngine } from './engine/locate';
 import { updaterErrorMessage } from './updaterMessages';
 import { whatsNew, type RawReleaseNotes, type UpdateAvailable } from './releaseNotes';
@@ -178,8 +179,18 @@ function tellPilot(why: string, ref?: string): void {
   const here = !beside || beside.state().shown;
   if (here && ref && claudePage?.onScreen() === ref) return;   // they're looking at it
   const g = gate.pass(why, Date.now());
+  console.log(`[ping] ${why}${g.tell ? '' : ' (said already)'}${g.chime ? ' · chime' : ''}`);   // so a chime can be traced to its reason
   if (g.chime && (!here || store.get('sound', true) !== false)) chime(pingKind(why));
   if (g.tell) mainWindow?.webContents.send(here ? 'app:alert' : 'steam:ping', here ? { why, ref: ref ?? null } : why);
+}
+// The Deck's back buttons go from session to session, as L1 and R1 do: the left pair back, the right pair
+// on. Only while AnthroDeck is what's on screen (not under a Steam game), and the interface decides if a
+// session is open.
+if (process.platform === 'linux') {
+  watchBackButtons((b) => {
+    if (!mainWindow || mainWindow.isDestroyed() || (beside && !beside.state().shown)) return;
+    mainWindow.webContents.send('claude:tab', b[0] === 'L' ? -1 : 1);
+  });
 }
 let heard: Heard | null = null;
 // The same for prompts and finished turns arriving over Remote Control (main/remoteAsks.ts).
@@ -284,8 +295,12 @@ ipcMain.on('claude:prewarm', (_, refs: unknown) => {
   void page()?.prewarm(want);
 });
 // Sessions waiting on their own computer, seen on their pages: Remote Control's list only has them as working.
-let there = '';
+let there = '', background = '';
 setInterval(() => {
+  void claudePage?.inBackground().then((refs) => {
+    const now = [...refs].sort().join(' ');
+    if (now !== background) { background = now; liveEvents.emit('background', refs); }
+  }).catch(() => {});
   void claudePage?.waitingThere().then((refs) => {
     const now = [...refs].sort().join(' ');
     if (now !== there) { there = now; liveEvents.emit('there', refs); }

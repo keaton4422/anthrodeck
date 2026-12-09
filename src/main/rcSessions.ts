@@ -10,6 +10,7 @@ export interface RcSession {
   ref: string;            // Remote Control's short id, "fa1763"
   name: string;
   status: 'needs' | 'busy' | 'idle' | 'offline';   // needs: stopped on an approval or a question
+  background?: boolean;   // its turn is over but something it started is still running: not finished yet
   there?: boolean;        // needs the pilot on the computer it runs on: the Deck can't answer it
   done?: boolean;         // finished since the pilot last opened it
   said?: string | null;   // its last reply, when the AnthroDeck plugin on its computer sent one
@@ -34,21 +35,26 @@ export function parseRcSessions(listing: string): RcSession[] {
   return out.map((s, i) => [s, i] as const).sort((a, b) => rank[a[0].status] - rank[b[0].status] || a[1] - b[1]).map(([s]) => s);
 }
 
+// The listing, with the sessions whose turn is over but that left something running (seen on their pages)
+// as still at work: they haven't finished, and aren't told as finished until that's done too.
+export function withBackground(list: RcSession[], running: ReadonlySet<string>): RcSession[] {
+  return list.map((s) => (s.status === 'idle' && running.has(s.ref) ? { ...s, status: 'busy' as const, background: true } : s));
+}
+
 // The listing, with the sessions seen to be waiting on their own computer as needing the pilot.
 export function withThere(list: RcSession[], there: ReadonlySet<string>): RcSession[] {
   const out = list.map((s) => (s.status === 'busy' && there.has(s.ref) ? { ...s, status: 'needs' as const, there: true } : s));
   return [...out.filter((s) => s.status === 'needs'), ...out.filter((s) => s.status !== 'needs')];
 }
 
-// What changed between two listings that the pilot should hear about: sessions now waiting on them,
-// then ones that finished. The first listing is where things stand, not news.
+// What changed between two listings that the pilot should hear about at once: sessions now waiting on
+// them. (Ones that finished: `settled`.) The first listing is where things stand, not news.
 export interface RcNews { ref: string; why: string }
 export function rcNews(before: RcSession[] | null, now: RcSession[]): RcNews[] {
   if (!before) return [];
   const was = new Map(before.map((s) => [s.ref, s.status]));
   return [
     ...now.filter((s) => s.status === 'needs' && was.get(s.ref) !== 'needs').map((s) => ({ ref: s.ref, why: `${s.name} needs you${s.there ? ' on its computer' : ''}` })),
-    ...now.filter((s) => s.status === 'idle' && was.get(s.ref) === 'busy').map((s) => ({ ref: s.ref, why: `${s.name} finished` })),
   ];
 }
 
@@ -69,6 +75,20 @@ export function rcDropped(watch: Watched, now: RcSession[]): RcNews[] {
   }
   for (const s of here.values()) if (s.status === 'busy' || s.status === 'needs') watch.set(s.ref, { name: s.name, missed: 0 });
   return news;
+}
+
+// "Finished" is only told once it's held: a session shows idle for a moment between one step and the next,
+// or as it's sent straight on by something it was waiting for. `pending` (kept between calls) has the ones
+// seen going idle; they're told on the next listing if they're idle still.
+export function settled(pending: Set<string>, before: RcSession[] | null, now: RcSession[]): RcNews[] {
+  const was = new Map((before ?? []).map((s) => [s.ref, s.status]));
+  const out: RcNews[] = [];
+  for (const s of now) {
+    if (s.status !== 'idle') { pending.delete(s.ref); continue; }
+    if (pending.delete(s.ref)) out.push({ ref: s.ref, why: `${s.name} finished` });
+    else if (before && was.get(s.ref) === 'busy') pending.add(s.ref);
+  }
+  return out;
 }
 
 // The sessions that finished and haven't been opened since: `done`, after another listing.

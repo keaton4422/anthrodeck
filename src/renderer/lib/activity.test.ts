@@ -45,3 +45,16 @@ describe('how hard a session works', () => {
     expect(minutes(75 * 60_000)).toBe('1h 15m');
   });
 });
+
+describe('recent sessions', () => {
+  it('are the ones touched in the last half day; older ones drop out of the log', async () => {
+    const { ago, recentIn, touchIn, RECENT_MS } = await import('./activity');
+    let log = touchIn({}, 'a', 1000);
+    log = touchIn(log, 'b', 1000 + RECENT_MS - 5);
+    expect(recentIn(log, 'a', 1000 + RECENT_MS)).toBe(1000);
+    expect(recentIn(log, 'a', 1001 + RECENT_MS)).toBeNull();
+    expect(recentIn(log, 'zz', 2000)).toBeNull();
+    expect(Object.keys(touchIn(log, 'c', 2000 + RECENT_MS))).toEqual(['c', 'b']);
+    expect([ago(20_000), ago(12 * 60_000), ago(200 * 60_000)]).toEqual(['now', '12m', '3h']);
+  });
+});
