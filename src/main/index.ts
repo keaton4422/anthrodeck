@@ -163,6 +163,15 @@ function createWindow() {
     if (input.key === 'Escape' && isDev) mainWindow?.setFullScreen(false);
   });
 
+  // The interface has the keyboard and controller from the first moment, and whenever the window comes to the
+  // front with no session's page on screen. Under gamescope the window is focused at launch but nothing in it
+  // is, until it's touched: Chromium then gives the page no controller.
+  const mine = mainWindow;
+  const focusUi = () => { if (!mine.isDestroyed() && !claudePage?.onScreen()) mine.webContents.focus(); };
+  mine.webContents.on('did-finish-load', focusUi);
+  mine.on('focus', focusUi);
+  mine.on('show', focusUi);
+
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 

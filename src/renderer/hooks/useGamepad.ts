@@ -88,11 +88,12 @@ export function useGamepad(actions: GamepadActions) {
       const gp = navigator.getGamepads()[0];
       // Hidden behind a Steam game: that game has the pad. Keep the buttons' state so nothing held
       // while playing fires when AnthroDeck comes back (and the same back from a claude.ai page).
-      // And the same when the window gets the pad back from a session's page: the bumper that switched sessions
+      // And the same on the frame the window gets the pad back from a session's page (only that frame: with no
+      // focus at all the pad still counts, or a launch has no controller until the screen is touched): the bumper that switched sessions
       // there is still down when it does, and would switch once more here.
       const focused = document.hasFocus(), back = focused && !focusRef.current;
       focusRef.current = focused;
-      if (gp && (!isShown() || isStarting() || !focused || back || takeSettle())) prevRef.current = { ...prevRef.current, buttons: gp.buttons.map((b) => b.pressed) };
+      if (gp && (!isShown() || isStarting() || back || takeSettle())) prevRef.current = { ...prevRef.current, buttons: gp.buttons.map((b) => b.pressed) };
       else if (gp) {
         const { buttons: prevButtons, l2Active: prevL2, r2Active: prevR2, radialOpen: prevRadial } = prevRef.current;
         const acts = actionsRef.current;
