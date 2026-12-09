@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RcSession } from '../types';
 import { C, STATUS } from '../lib/ui';
-import { away, bootState, eyes, isOn, switchesOn, SWITCHES } from '../lib/startUp';
+import { apart, away, bootState, charged, isOn, sight, switchesOn, SUIT_MS, SWITCHES } from '../lib/startUp';
+import { CELLS, Suit } from './Suit';
 import { Glyph } from './Glyph';
 
-// Waking the Deck, or starting AnthroDeck, from the pilot's seat. Eyes open on a dark cockpit, hands
-// on the controls; the overhead switches go over one by one, the displays and the windshield's
-// projection come on, and once the sessions are in the bay doors open, the machine surges out, and
+// Waking the Deck, or starting AnthroDeck, from the pilot's seat. The suit
+// goes on round them (Suit.tsx), its visor clears on a dark cockpit, hands on the controls; the overhead switches go over one by one, the displays and the windshield's
+// projection come on, with pilot and machine as two rings closing on each other; once the sessions are in
+// they lock, the bay doors open, the machine surges out, and
 // the view leans into the main display, which is Home. The network, link and crew lines are real.
 // The triggers are the throttle. Nothing flashes fast, and with reduced motion it only fades.
 
@@ -64,6 +66,9 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
 
   const flipped = switchesOn(f.power);
   useEffect(() => { if (flipped) audio.clunk(flipped / SWITCHES); }, [flipped, audio]);
+  // The plates going home, then the core.
+  const beat = calm || f.t >= SUIT_MS ? 0 : f.t < 250 ? 0 : f.t < 480 ? 1 : f.t < 720 ? 2 : f.t < 950 ? 3 : 4;
+  useEffect(() => { if (beat === 4) audio.ignite(); else if (beat) audio.plate(beat); }, [beat, audio]);
   useEffect(() => { if (f.launch > 0) audio.launch(); }, [f.launch > 0, audio]);
 
   const crew = sessions.filter((s) => s.status !== 'offline');
@@ -74,8 +79,8 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
   const shake = calm ? 0 : throttle * 3.2;
   const sway = calm ? 0 : 1;
   const bob = { x: Math.sin(f.t / 1500) * 3 * sway + Math.sin(f.t / 21) * shake, y: Math.sin(f.t / 1100) * 3 * sway + Math.cos(f.t / 17) * shake };
-  const line = f.launch > 0 || isOn('clear', f.power) ? 'Clear to launch. She\'s all yours, pilot.'
-    : reached ? 'Crew on the line. Going to full power.'
+  const line = f.launch > 0 || isOn('clear', f.power) ? 'Linked. She\'s all yours, pilot.'
+    : reached ? 'Crew on the line. Linking you in.'
       : f.t > 14_000 ? 'Long sleep. Your crew is nearly on the line.'
         : f.t > 8000 ? 'Hailing your crew. Open the throttle while you wait.'
           : f.t > 3400 ? (crew.length ? `${crew.length} of your crew were out last time. Calling them.` : 'Calling your crew.')
@@ -98,23 +103,13 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
           <g transform={`translate(${bob.x * 1.6} ${bob.y * 1.6})`}><Hands throttle={throttle} power={f.power} t={f.t} /></g>
         </svg>
       </div>
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 12, display: 'flex', justifyContent: 'center', gap: 24, fontSize: 14, color: '#A8A29A', opacity: (1 - Math.min(1, f.launch * 4)) * eyes(f.t) }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 12, display: 'flex', justifyContent: 'center', gap: 24, fontSize: 14, color: '#A8A29A', opacity: (1 - Math.min(1, f.launch * 4)) * (calm ? 1 : sight(f.t)) }}>
         <span><Glyph b="L2" /><Glyph b="R2" /> Throttle</span><span><Glyph b="B" /> Skip</span>
       </div>
-      {!calm && <Lids open={eyes(f.t)} />}
+      {!calm && <div style={{ position: 'absolute', inset: 0, opacity: 1 - lean, transform: `translate(${-bob.x * 0.5}px, ${-bob.y * 0.5}px) scale(${1 + surge * 0.03 + lean * 0.5})` }}>
+        <Suit on={f.t > 60} worn={f.t >= SUIT_MS} charge={Math.round(charged(f.t) * CELLS)} title={sleptMs ? 'Welcome Back, Pilot' : 'Welcome Aboard, Pilot'} sub={sleptMs ? `You were away ${away(sleptMs)}` : 'Suiting up'} />
+      </div>}
     </div>
-  );
-}
-
-// The pilot's eyelids, seen from inside.
-function Lids({ open }: { open: number }) {
-  if (open >= 1) return null;
-  const y = 400 - open * 520;
-  return (
-    <svg viewBox="0 0 1280 800" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: 'blur(7px)' }}>
-      <path d={`M-40 -40 H1320 V${y} Q640 ${y - open * 150} -40 ${y} Z`} fill="#020202" />
-      <path d={`M-40 840 H1320 V${800 - y} Q640 ${800 - y + open * 150} -40 ${800 - y} Z`} fill="#020202" />
-    </svg>
   );
 }
 
@@ -260,10 +255,12 @@ function Reactor({ f, throttle }: { f: Frame; throttle: number }) {
 // pilot, and the crew picked out in the bay as they answer. It moves against the cockpit.
 function Projection({ f, crew, reached, line, bob }: { f: Frame; crew: RcSession[]; reached: boolean; line: string; bob: { x: number; y: number } }) {
   const spots = [[206, 214], [946, 190], [190, 338], [962, 330]];
+  const gap = apart(f.power) * 92;
   const speed = Math.round(f.power * 40 + f.rev * 160 + Math.min(1, f.launch * 1.7) * 700);
   return (
     <g transform={`translate(${-bob.x * 0.6} ${-bob.y * 0.6})`} stroke={HUD} fill="none" strokeWidth="1.8" filter="url(#su-glow)" style={{ animation: 'ad-fade 0.5s ease-out both' }}>
-      <circle cx={VX} cy={VY} r="42" strokeDasharray="44 22" transform={`rotate(${f.t / 40} ${VX} ${VY})`} />
+      {[-1, 1].map((s) => <circle key={`link${s}`} cx={VX + s * gap} cy={VY} r="42" stroke={s < 0 ? '#F2A27F' : HUD} strokeWidth={gap ? 1.8 : 3} strokeDasharray="44 22" transform={`rotate(${(s * f.t) / 40} ${VX + s * gap} ${VY})`} />)}
+      {f.launch > 0 && f.launch < 0.5 && <circle cx={VX} cy={VY} r={42 + f.launch * 420} strokeWidth="4" opacity={1 - f.launch * 2} />}
       <path d={`M${VX - 66} ${VY} h-58 M${VX + 66} ${VY} h58 M${VX} ${VY - 10} v20 M${VX - 10} ${VY} h20`} />
       {[-1, 1].map((s) => <path key={s} d={`M${VX - 96} ${VY + s * 66} h44 v${-s * 8} M${VX + 96} ${VY + s * 66} h-44 v${-s * 8}`} opacity="0.6" />)}
       <g stroke="none" fill={HUD} fontSize="15">
@@ -428,6 +425,8 @@ function useReactorSound(enabled: boolean, frame: React.RefObject<{ power: numbe
     };
     return {
       clunk: (p: number) => { note(1700, 500, 28, 0.06, 0, 'square'); note(190 + p * 60, 60, 110, 0.12, 0.012); },
+      plate: (n: number) => { note(900 - n * 120, 240, 45, 0.07, 0, 'square'); note(120 - n * 12, 42, 190, 0.2, 0.01); },
+      ignite: () => { note(90, 520, 900, 0.05, 0, 'triangle'); note(180, 1040, 900, 0.022); },
       launch: () => [262, 330, 392, 523].forEach((f, i) => note(f, f * 1.01, 620, 0.045, i * 0.09, 'triangle')),
     };
   }, []);
