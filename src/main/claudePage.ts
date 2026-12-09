@@ -125,9 +125,10 @@ const STILL = 3;
 const LOOK_EVERY_MS = 200;
 const LOOK_EVERY_QUICK_MS = 100;  // in a claude.ai already running, a conversation comes in at once
 const ROUTE_MS = 1500;            // a running page answers at once; one that doesn't starts over
-const ROUTED_MS = 5000;           // nothing of the new session by then: start over
+const ROUTED_MS = 9000;           // nothing of the new session by then: start over
 const START_MS = 15_000;          // but a page still starting gets this long from its start
-const FIRST_MS = 20_000;          // the most that claude.ai's lists wait for the first session's page
+const QUIET_WAIT_MS = 90_000;     // the most that reading a list waits for session pages to load
+const FIRST_MS = 20_000;          // the most that learning addresses waits for the first session's page
 const MOVING_MS = 2500;
 const EMPTY_MS = 12_000;          // a slow start can have its box up this long before the messages
 export class Settling {
@@ -467,22 +468,6 @@ export function spare(parked: string[], wanted: string[], opening: boolean): str
   return parked.find((r) => !wanted.includes(r)) ?? (opening ? parked[0] : undefined) ?? null;
 }
 
-// A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
-async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
-  const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-  const wc = quiet.webContents;
-  wc.setAudioMuted(true);
-  quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
-  try {
-    await wc.loadURL(CLAUDE_CODE_URL).catch(() => {});
-    return await read(wc);
-  } catch {
-    return null;
-  } finally {
-    wc.close();
-  }
-}
-
 export interface ClaudePageDeps {
   remembered: () => Record<string, string>;          // session ref → its claude.ai address
   remember: (ref: string, url: string) => void;
@@ -620,6 +605,7 @@ export class ClaudePage {
     const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
     // Being loaded ahead: that page, as far as it's got. Another one being loaded would only slow this
     // one down: it's dropped, or used for this if there's no other page to use.
+    this.hush();
     const loading = this.loading;
     this.loading = null;
     const ahead = loading && !loading.view.webContents.isDestroyed() ? loading : null;
@@ -734,6 +720,7 @@ export class ClaudePage {
       // One at a time, going by what's wanted now each time: the pilot may have moved on meanwhile.
       const tried = new Set<string>();
       for (;;) {
+        if (this.win.isDestroyed()) break;
         const known = this.deps.remembered();
         const want = this.wanted.filter((r) => r && known[r] && r !== this.viewRef).slice(0, WARM_MAX);
         // The ones still wanted are the last to be closed for room.
@@ -742,7 +729,11 @@ export class ClaudePage {
         if (!ref) break;
         tried.add(ref);
         // A page to spare goes there; a new one only starts while every kept page is wanted.
-        const view = this.take(false) ?? this.make();
+        let view = this.take(false);
+        if (!view) {
+          if (this.quiet || this.opening()) { tried.delete(ref); await new Promise((r) => setTimeout(r, 250)); continue; }
+          view = this.make();
+        }
         const mine = this.loading = { ref, view };
         const wc = view.webContents;
         wc.setAudioMuted(true);
@@ -766,10 +757,42 @@ export class ClaudePage {
     } finally { this.warming = false; }
   }
 
-  // At launch, the first session's page has the Deck to itself: another claude.ai starting beside it
-  // (to read a list) makes it half as slow again.
+  // At launch, until the first session's page is in.
   private async firstPage(): Promise<void> {
     while (this.warming && !this.parked.size && Date.now() - this.born < FIRST_MS) await new Promise((r) => setTimeout(r, 250));
+  }
+
+  // A claude.ai page nobody sees, for reading claude.ai's own lists. Starting claude.ai takes most of
+  // the Deck, so only one starts at a time: this waits for session pages loading ahead, they wait for
+  // it, and opening a session ends it (null: ask again later).
+  private quiet: WebContentsView | null = null;
+  private async quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
+    const until = Date.now() + QUIET_WAIT_MS;
+    while (!this.win.isDestroyed() && (this.quiet || ((this.warming || this.opening()) && Date.now() < until))) await new Promise((r) => setTimeout(r, 250));
+    if (this.win.isDestroyed()) return null;
+    const quiet = this.quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    const wc = quiet.webContents;
+    wc.setAudioMuted(true);
+    quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+    const stopped = new Promise<null>((resolve) => { wc.once('destroyed', () => resolve(null)); setTimeout(() => resolve(null), 45_000); });
+    try {
+      return await Promise.race([stopped, wc.loadURL(CLAUDE_CODE_URL).catch(() => {}).then(() => (wc.isDestroyed() ? null : read(wc)))]);
+    } catch {
+      return null;
+    } finally {
+      if (this.quiet === quiet) this.quiet = null;
+      if (!wc.isDestroyed()) wc.close();
+    }
+  }
+
+  // A session is behind its loader, on its way in.
+  private opening(): boolean {
+    return !this.ready && !!this.view && this.win.contentView.children.includes(this.view);
+  }
+
+  private hush(): void {
+    const wc = this.quiet?.webContents;
+    if (wc && !wc.isDestroyed()) wc.close();
   }
 
   // The session whose page the pilot is looking at, if any.
@@ -935,10 +958,10 @@ export class ClaudePage {
     }
     if (!missing.length || Date.now() - this.learnedAt < LEARN_EVERY_MS || !(await this.signedIn())) return;
     this.learnedAt = Date.now();
-    await quietly(async (wc) => {
+    const done = await this.quietly(async (wc) => {
       const until = Date.now() + FIND_MS;
       let left = missing;
-      while (left.length && Date.now() < until && pastSignIn(wc.getURL())) {
+      while (left.length && Date.now() < until && !wc.isDestroyed() && pastSignIn(wc.getURL())) {
         const links = (await wc.executeJavaScript(LINKS_JS).catch(() => [])) as PageLink[];
         left = left.filter((x) => {
           const href = findSession(links, x.name);
@@ -947,7 +970,9 @@ export class ClaudePage {
         });
         if (left.length) await new Promise((r) => setTimeout(r, 800));
       }
+      return true;
     });
+    if (!done) this.learnedAt = 0;
   }
 
   // The folders a new task can start in on the pilot's computers, from claude.ai's own menu in a
@@ -967,8 +992,7 @@ export class ClaudePage {
   }
 
   private async askEnvs(): Promise<string[]> {
-    await this.firstPage();
-    const names = await quietly(async (wc) => {
+    const names = await this.quietly(async (wc) => {
       if (!pastSignIn(wc.getURL())) return null;
       return (await wc.executeJavaScript(ENVS_JS).catch(() => null)) as string[] | null;
     });
@@ -982,6 +1006,7 @@ export class ClaudePage {
   // A new task in one of those folders: claude.ai's new-session page with the folder picked and the
   // cursor in its box, shown once that's done. Sending it turns the page into that session's.
   newTask(env: string, space: Rectangle): void {
+    this.hush();
     this.park();
     const view = this.show(space, true);
     this.target = { env, picked: false };
