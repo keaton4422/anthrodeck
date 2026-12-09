@@ -99,6 +99,13 @@ let looksCache: Record<string, SessionLook> = {};
 const RC_EVERY_MS = 30_000;
 const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 
+// The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
+// With none of those, the first one: whichever is opened, it then goes to a claude.ai already running.
+function likeliest(all: RcSession[]): string[] {
+  const next = [...all.filter((x) => x.status === 'needs'), ...all.filter(theirTurn), ...all.filter((x) => x.status === 'busy')];
+  return (next.length ? next : all.filter((x) => x.status !== 'offline').slice(0, 1)).map((x) => x.ref);
+}
+
 const Home = forwardRef<HomeNav, Props>(function Home(
   { projectPath, projectHost, current, onContinue, onResume, onNew, onOpenFolder, onOpenLive, onOpenRc, onNewTask, hintsSlot, onGames, onRoster }, ref,
 ) {
@@ -165,10 +172,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       rcFresh = true; setCatching(false);
       keepSessions(r.sessions);
       observe(r.sessions);
-      // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
-      const next = [...r.sessions.filter((x) => x.status === 'needs'), ...r.sessions.filter(theirTurn), ...r.sessions.filter((x) => x.status === 'busy')];
-      // With none of those, the first one: whichever is opened, it then goes to a claude.ai already running.
-      wantNext.current = (next.length ? next : r.sessions.filter((x) => x.status !== 'offline').slice(0, 1)).map((x) => x.ref);
+      wantNext.current = likeliest(r.sessions);
       window.electronAPI.claudePrewarm([...(peek.current ? [peek.current] : []), ...wantNext.current]);
       void readLooks();
       window.electronAPI.claudeLearn(r.sessions.map(({ ref, name }) => ({ ref, name })));
@@ -184,7 +188,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
       }
     };
     // The last known sessions' pages start loading before the list is in.
-    if (!rcFresh && rcCache.length) window.electronAPI.claudePrewarm(rcCache.map((x) => x.ref));
+    if (!rcFresh && rcCache.length) window.electronAPI.claudePrewarm(likeliest(rcCache));
     void catchUp();
     const id = window.setInterval(() => void get().catch(() => {}), RC_EVERY_MS);
     const off = window.electronAPI.onRcDone(() => void get().catch(() => {}));

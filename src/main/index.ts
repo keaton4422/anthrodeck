@@ -234,6 +234,8 @@ function page(): ClaudePage | null {
     const win = mainWindow;
     claudePage = new ClaudePage(win, {
       remembered: () => store.get('claudePages', {}) as Record<string, string>,
+      lastEnvs: () => store.get('claudeEnvs', []) as string[],
+      keepEnvs: (names) => store.set('claudeEnvs', names),
       remember: (ref, url) => store.set('claudePages', { ...(store.get('claudePages', {}) as Record<string, string>), [ref]: url }),
       onClose: () => win.webContents.send('claude:closed'),
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
@@ -275,7 +277,10 @@ ipcMain.on('claude:hide', () => {
 });
 // Home's likeliest next sessions, loaded ahead out of sight; and how the loaded ones are going.
 ipcMain.on('claude:prewarm', (_, refs: unknown) => {
-  if (Array.isArray(refs)) void page()?.prewarm(refs.filter((r): r is string => typeof r === 'string'));
+  if (!Array.isArray(refs)) return;
+  const want = refs.filter((r): r is string => typeof r === 'string');
+  if (want[0] && want[0] !== store.get('nextPage')) store.set('nextPage', want[0]);
+  void page()?.prewarm(want);
 });
 ipcMain.handle('claude:looks', () => claudePage?.looks() ?? {});
 // Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
@@ -715,6 +720,10 @@ if (process.argv.includes('--version') || process.argv.includes('-v')) {
   app.whenReady().then(() => {
     handleModProtocol();
     createWindow();
+    // claude.ai takes the longest to start: now, on the session likeliest opened last time. Whichever
+    // one the pilot picks, this page goes there (main/claudePage.ts).
+    const next = store.get('nextPage');
+    if (typeof next === 'string') void page()?.prewarm([next]);
     setupAutoUpdater();
     // Waking the Deck (the power button is a console's pause): reconnect to the other computer
     // straight away instead of waiting for SSH to notice the old connection died.

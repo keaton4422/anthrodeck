@@ -88,13 +88,14 @@ const TIDY_JS = `(() => {
 })()`;
 // Starting claude.ai takes the Deck 7 to 10 seconds; going from one session to another in a claude.ai
 // already running, about one. So a page goes to another session by claude.ai's own router, which
-// follows the address, and only starts over if it can't. The old session's messages are marked: they
+// follows the address, and only starts over if it can't. That works in one still starting too: it
+// comes up on the new session, with nothing lost. The old session's messages are marked: they
 // can be on the page a moment longer, and aren't the new one's. (claude.ai keeps unsent words with
 // their own session.)
 const MESSAGES = '[data-testid="user-message"], [data-testid="assistant-message"]';
 export const routeJs = (path: string) => `(() => {
   if (location.hostname !== 'claude.ai' || !/^\\/code(\\/|$)/.test(location.pathname)) return false;
-  if (![...document.querySelectorAll('textarea, [contenteditable="true"]')].some((e) => e.isConnected)) return false;
+  if (document.readyState !== 'complete') return false;
   if (location.pathname === ${JSON.stringify(path)}) return false;   // nothing would tell us it arrived
   document.querySelectorAll('${MESSAGES}').forEach((e) => { e.__adOld = true; });
   history.pushState({}, '', ${JSON.stringify(path)});
@@ -124,7 +125,10 @@ const STILL = 3;
 const LOOK_EVERY_MS = 200;
 const LOOK_EVERY_QUICK_MS = 100;  // in a claude.ai already running, a conversation comes in at once
 const ROUTE_MS = 1500;            // a running page answers at once; one that doesn't starts over
-const ROUTED_MS = 5000;           // nothing of the new session by then: start over
+const ROUTED_MS = 9000;           // nothing of the new session by then: start over
+const START_MS = 15_000;          // but a page still starting gets this long from its start
+const QUIET_WAIT_MS = 90_000;     // the most that reading a list waits for session pages to load
+const FIRST_MS = 20_000;          // the most that learning addresses waits for the first session's page
 const MOVING_MS = 2500;
 const EMPTY_MS = 12_000;          // a slow start can have its box up this long before the messages
 export class Settling {
@@ -257,11 +261,12 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0;
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
   document.addEventListener('keydown', (e) => {
+    if (e.isTrusted && e.key.length === 1) acts++;
     if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches(BOXES)) setTimeout(() => tell('typed'), 80);
   }, true);
   document.addEventListener('focusout', (e) => { if (e.target && e.target.matches && e.target.matches(BOXES)) tell('typed'); }, true);
@@ -338,15 +343,14 @@ export const PAD_JS = `(() => {
   // while Claude works), tried again while it wakes up; else Enter, which main presses.
   const send = () => {
     const text = boxText();
-    let tries = 0;
+    let tries = 0, clicks = 0;
     const go = () => {
       if (!text || boxText() !== text) { if (text) tell('typed'); return; }
       const b = [...document.querySelectorAll('[data-testid="code-prompt-send-cell"] button, button[aria-label="Send message"], button[aria-label="Send"]')]
         .find((x) => usable(x) && !/stop|interrupt|cancel|voice|dictat|record/i.test((x.getAttribute('aria-label') || '') + ' ' + label(x)));
-      if (tries === 4) { tell('enter'); return; }
-      if (b && tries < 2) b.click();
-      tries++;
-      setTimeout(go, 250);
+      // Twice at most, then Enter, twice at most: each only while the same words are still there.
+      if (b && clicks < 2) { clicks++; b.click(); } else if (tries === 5 || tries === 10) tell('enter');
+      if (++tries <= 11) setTimeout(go, 250);
     };
     go();
   };
@@ -360,14 +364,23 @@ export const PAD_JS = `(() => {
     if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
     if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell('X'); return; }
     const e = lit;
-    // A prompt button that only fills the box (claude.ai's suggestions): send what it put there,
-    // as the pilot meant by pressing it.
-    const before = boxText();
+    // An answer claude.ai offers: it sends some itself and only puts others in the box, when it gets
+    // to it. Send what it put there, as the pilot meant by pressing it: once the words have stopped
+    // changing, and also when they were there already from a press before. Not if the pilot has
+    // done something else since (talking, typing, another button): those words are theirs.
+    const before = boxText(), chip = e.matches('[data-testid="next-step-chip"]');
+    const says = label(e).replace(/(\\.\\.\\.|…)$/, '').trim();
+    const mine = ++acts;
+    let was = null, looks = 0;
+    const filled = () => {
+      if (mine !== acts || held.talk) return;
+      const now = boxText();
+      if (now && now === was && (now !== before || (chip && says && now.includes(says)))) { send(); return; }
+      was = now;
+      if (++looks < (chip ? 25 : 4)) setTimeout(filled, 100);
+    };
     e.click();
-    setTimeout(() => {
-      const after = boxText();
-      if (after && after !== before) send();
-    }, 300);
+    setTimeout(filled, 150);
     // A menu it opened: the ring goes into it on the next press.
     setTimeout(() => { if (!e.isConnected) light(null); }, 300);
   };
@@ -389,6 +402,7 @@ export const PAD_JS = `(() => {
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
         const down = !!pad.buttons[i]?.pressed;
         if (down && !held[i] && had) {
+          if (i < 3) acts++;
           const menu = name === 'B' && openMenu();
           if (menu) { menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); light(null); }
           else if (name === 'A') press();
@@ -404,6 +418,7 @@ export const PAD_JS = `(() => {
       }
       // L2 held: talk. The trigger is analog; past half way counts.
       const talk = (pad.buttons[6]?.value ?? 0) > 0.5;
+      if (talk && !held.talk) acts++;
       if (talk !== !!held.talk && had) tell(talk ? 'talk:1' : 'talk:0');
       if (had) held.talk = talk;
       const y = pad.axes[3] ?? 0;
@@ -464,25 +479,11 @@ export function spare(parked: string[], wanted: string[], opening: boolean): str
   return parked.find((r) => !wanted.includes(r)) ?? (opening ? parked[0] : undefined) ?? null;
 }
 
-// A claude.ai page in this partition that nobody sees, for reading claude.ai's own lists.
-async function quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
-  const quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-  const wc = quiet.webContents;
-  wc.setAudioMuted(true);
-  quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
-  try {
-    await wc.loadURL(CLAUDE_CODE_URL).catch(() => {});
-    return await read(wc);
-  } catch {
-    return null;
-  } finally {
-    wc.close();
-  }
-}
-
 export interface ClaudePageDeps {
   remembered: () => Record<string, string>;          // session ref → its claude.ai address
   remember: (ref: string, url: string) => void;
+  lastEnvs?: () => string[];                         // the folders for new tasks, kept between launches
+  keepEnvs?: (names: string[]) => void;
   onClose: () => void;                               // B or Escape in the page, or signed in: back to AnthroDeck
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
   onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
@@ -514,6 +515,8 @@ export class ClaudePage {
   private viewRef: string | null = null;
   private warming = false;
   private loading: { ref: string; view: WebContentsView } | null = null;   // being loaded ahead now
+  private startedAt = new WeakMap<WebContents, number>();   // when each page last loaded claude.ai from the start
+  private born = Date.now();
   private settled = new WeakSet<WebContents>();   // pages whose conversation is in
   private going = new WeakMap<WebContents, string>();   // the address each page was last sent to
   private quick = new WeakSet<WebContents>();     // pages that got to their session without starting over
@@ -613,6 +616,7 @@ export class ClaudePage {
     const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
     // Being loaded ahead: that page, as far as it's got. Another one being loaded would only slow this
     // one down: it's dropped, or used for this if there's no other page to use.
+    this.hush();
     const loading = this.loading;
     this.loading = null;
     const ahead = loading && !loading.view.webContents.isDestroyed() ? loading : null;
@@ -657,18 +661,19 @@ export class ClaudePage {
 
   // To a session's address: within claude.ai if it's running there, else by loading it.
   private async go(wc: WebContents, url: string): Promise<void> {
+    const running = this.settled.has(wc);
     this.settled.delete(wc);
     this.quick.delete(wc);
     const path = new URL(url).pathname;
     const still = () => !wc.isDestroyed() && this.going.get(wc) === path;
     this.going.set(wc, path);
-    const start = () => wc.loadURL(url).catch(() => { /* offline, or redirected to sign in: the page says so itself */ });
+    const start = () => { this.startedAt.set(wc, Date.now()); return wc.loadURL(url).catch(() => { /* offline, or redirected to sign in: the page says so itself */ }); };
     const routed = !!wc.getURL() && await Promise.race([
       wc.executeJavaScript(routeJs(path)).catch(() => false), new Promise<boolean>((r) => setTimeout(() => r(false), ROUTE_MS)),
     ]);
     if (!still()) return;
     if (!routed) { await start(); return; }
-    this.quick.add(wc);
+    if (running) this.quick.add(wc);
     // Taken there, but nothing came of it (a claude.ai that has been updated since, say): start over.
     setTimeout(() => {
       if (!still() || this.settled.has(wc)) return;
@@ -677,7 +682,7 @@ export class ClaudePage {
         this.quick.delete(wc);
         void start();
       });
-    }, ROUTED_MS);
+    }, Math.max(ROUTED_MS, (this.startedAt.get(wc) ?? 0) + START_MS - Date.now()));
   }
 
   // A kept page to take to another session, if there's one to spare.
@@ -719,12 +724,14 @@ export class ClaudePage {
   // order: what needs them, then what's running), so opening one is instant. A few at most.
   async prewarm(refs: string[]): Promise<void> {
     this.wanted = refs;
-    if (this.warming || !(await this.signedIn())) return;
+    if (this.warming) return;
     this.warming = true;
     try {
+      if (!(await this.signedIn())) return;
       // One at a time, going by what's wanted now each time: the pilot may have moved on meanwhile.
       const tried = new Set<string>();
       for (;;) {
+        if (this.win.isDestroyed()) break;
         const known = this.deps.remembered();
         const want = this.wanted.filter((r) => r && known[r] && r !== this.viewRef).slice(0, WARM_MAX);
         // The ones still wanted are the last to be closed for room.
@@ -733,7 +740,11 @@ export class ClaudePage {
         if (!ref) break;
         tried.add(ref);
         // A page to spare goes there; a new one only starts while every kept page is wanted.
-        const view = this.take(false) ?? this.make();
+        let view = this.take(false);
+        if (!view) {
+          if (this.quiet || this.opening()) { tried.delete(ref); await new Promise((r) => setTimeout(r, 250)); continue; }
+          view = this.make();
+        }
         const mine = this.loading = { ref, view };
         const wc = view.webContents;
         wc.setAudioMuted(true);
@@ -755,6 +766,44 @@ export class ClaudePage {
         this.evict();
       }
     } finally { this.warming = false; }
+  }
+
+  // At launch, until the first session's page is in.
+  private async firstPage(): Promise<void> {
+    while (this.warming && !this.parked.size && Date.now() - this.born < FIRST_MS) await new Promise((r) => setTimeout(r, 250));
+  }
+
+  // A claude.ai page nobody sees, for reading claude.ai's own lists. Starting claude.ai takes most of
+  // the Deck, so only one starts at a time: this waits for session pages loading ahead, they wait for
+  // it, and opening a session ends it (null: ask again later).
+  private quiet: WebContentsView | null = null;
+  private async quietly<T>(read: (wc: WebContents) => Promise<T>): Promise<T | null> {
+    const until = Date.now() + QUIET_WAIT_MS;
+    while (!this.win.isDestroyed() && (this.quiet || ((this.warming || this.opening()) && Date.now() < until))) await new Promise((r) => setTimeout(r, 250));
+    if (this.win.isDestroyed()) return null;
+    const quiet = this.quiet = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    const wc = quiet.webContents;
+    wc.setAudioMuted(true);
+    quiet.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+    const stopped = new Promise<null>((resolve) => { wc.once('destroyed', () => resolve(null)); setTimeout(() => resolve(null), 45_000); });
+    try {
+      return await Promise.race([stopped, wc.loadURL(CLAUDE_CODE_URL).catch(() => {}).then(() => (wc.isDestroyed() ? null : read(wc)))]);
+    } catch {
+      return null;
+    } finally {
+      if (this.quiet === quiet) this.quiet = null;
+      if (!wc.isDestroyed()) wc.close();
+    }
+  }
+
+  // A session is behind its loader, on its way in.
+  private opening(): boolean {
+    return !this.ready && !!this.view && this.win.contentView.children.includes(this.view);
+  }
+
+  private hush(): void {
+    const wc = this.quiet?.webContents;
+    if (wc && !wc.isDestroyed()) wc.close();
   }
 
   // The session whose page the pilot is looking at, if any.
@@ -829,6 +878,8 @@ export class ClaudePage {
     if (this.loading) { this.discard(this.loading.view); this.loading = null; }
     for (const v of this.parked.values()) if (!v.webContents.isDestroyed()) v.webContents.close();
     this.parked.clear();
+    this.envs = null;
+    this.deps.keepEnvs?.([]);
     await session.fromPartition(PARTITION).clearStorageData();
   }
 
@@ -903,6 +954,7 @@ export class ClaudePage {
   // Learn the claude.ai address of each session not yet known, from claude.ai's own list, in a
   // page nobody sees: opening one of them then goes straight there. At most every few minutes.
   async learn(sessions: { ref: string; name: string }[]): Promise<void> {
+    await this.firstPage();
     const known = this.deps.remembered();
     let missing = sessions.filter((x) => x.ref && x.name && !known[x.ref]);
     // A page already loaded has the list too: no need to start another for it.
@@ -917,10 +969,10 @@ export class ClaudePage {
     }
     if (!missing.length || Date.now() - this.learnedAt < LEARN_EVERY_MS || !(await this.signedIn())) return;
     this.learnedAt = Date.now();
-    await quietly(async (wc) => {
+    const done = await this.quietly(async (wc) => {
       const until = Date.now() + FIND_MS;
       let left = missing;
-      while (left.length && Date.now() < until && pastSignIn(wc.getURL())) {
+      while (left.length && Date.now() < until && !wc.isDestroyed() && pastSignIn(wc.getURL())) {
         const links = (await wc.executeJavaScript(LINKS_JS).catch(() => [])) as PageLink[];
         left = left.filter((x) => {
           const href = findSession(links, x.name);
@@ -929,7 +981,9 @@ export class ClaudePage {
         });
         if (left.length) await new Promise((r) => setTimeout(r, 800));
       }
+      return true;
     });
+    if (!done) this.learnedAt = 0;
   }
 
   // The folders a new task can start in on the pilot's computers, from claude.ai's own menu in a
@@ -937,17 +991,33 @@ export class ClaudePage {
   async environments(): Promise<string[]> {
     if (this.envs && Date.now() - this.envs.at < LEARN_EVERY_MS) return this.envs.names;
     if (!(await this.signedIn())) return [];
-    const names = await quietly(async (wc) => {
+    // Just launched: the folders as they were last time, at once, and how they are now a little later.
+    const last = this.deps.lastEnvs?.() ?? [];
+    if (!this.envs && last.length) { void this.readEnvs(); return last; }
+    return this.readEnvs();
+  }
+
+  private reading: Promise<string[]> | null = null;
+  private readEnvs(): Promise<string[]> {
+    return this.reading ??= this.askEnvs().finally(() => { this.reading = null; });
+  }
+
+  private async askEnvs(): Promise<string[]> {
+    const names = await this.quietly(async (wc) => {
       if (!pastSignIn(wc.getURL())) return null;
       return (await wc.executeJavaScript(ENVS_JS).catch(() => null)) as string[] | null;
     });
-    if (names) this.envs = { names: [...new Set(names)], at: Date.now() };
+    if (names) {
+      this.envs = { names: [...new Set(names)], at: Date.now() };
+      this.deps.keepEnvs?.(this.envs.names);
+    }
     return this.envs?.names ?? [];
   }
 
   // A new task in one of those folders: claude.ai's new-session page with the folder picked and the
   // cursor in its box, shown once that's done. Sending it turns the page into that session's.
   newTask(env: string, space: Rectangle): void {
+    this.hush();
     this.park();
     const view = this.show(space, true);
     this.target = { env, picked: false };
