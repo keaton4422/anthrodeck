@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { turnOf, type Job, type Turn } from '../lib/intermission';
-import { C } from '../lib/ui';
+import { C, STATUS } from '../lib/ui';
 import { Glyph } from './Glyph';
 
 // The comms rail beside the game: every session the Deck flies, each with what it needs from the
@@ -25,9 +25,9 @@ interface Props {
 }
 
 const TURN: Record<Turn, { label: string; color: string }> = {
-  'needs-you': { label: 'NEEDS YOU', color: C.amber },
-  'your-turn': { label: 'YOUR TURN', color: C.clay },
-  working: { label: 'WORKING', color: C.green },
+  'needs-you': { label: 'NEEDS YOU', color: STATUS.needs },
+  'your-turn': { label: 'YOUR TURN', color: STATUS.turn },
+  working: { label: 'WORKING', color: STATUS.working },
 };
 
 export const RAIL_W = 380;
@@ -81,7 +81,7 @@ export function CommsRail({ rail, selected, draft, listening, remoteLabel, onSel
                 {j.label}
               </div>
               {j.working && j.tool && (
-                <div style={{ fontSize: 14, color: C.green, marginTop: 4, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 14, color: STATUS.working, marginTop: 4, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   ▸ {j.tool}
                 </div>
               )}

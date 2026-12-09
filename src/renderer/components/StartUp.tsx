@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RcSession } from '../types';
-import { C } from '../lib/ui';
+import { C, STATUS } from '../lib/ui';
 import { away, bootState, eyes, isOn, switchesOn, SWITCHES } from '../lib/startUp';
 import { Glyph } from './Glyph';
 
@@ -216,7 +216,7 @@ function Checks({ f, reached, crew }: { f: Frame; reached: boolean; crew: number
 
 // The main display: who's out there. This is where Home comes from.
 function Main({ f, crew, reached, line }: { f: Frame; crew: RcSession[]; reached: boolean; line: string }) {
-  const tone = (s: RcSession) => (!reached ? '#5d6b63' : s.status === 'needs' ? C.amber : s.status === 'busy' ? HUD : C.clay);
+  const tone = (s: RcSession) => (!reached ? '#5d6b63' : s.status === 'needs' ? STATUS.needs : s.status === 'busy' ? STATUS.working : '#9DB3A6');
   const word = (s: RcSession) => (!reached ? 'CALLING' : s.status === 'needs' ? 'NEEDS YOU' : s.status === 'busy' ? 'WORKING' : 'READY');
   return (
     <Screen x={438} y={534} w={404} h={214} on={isOn('centre', f.power)}>
@@ -272,7 +272,7 @@ function Projection({ f, crew, reached, line, bob }: { f: Frame; crew: RcSession
         <text key={line} x={VX} y="462" textAnchor="middle" fontSize="18" fill="#F0EEE6" style={{ animation: 'ad-fade 0.4s ease-out both' }}>{line}</text>
       </g>
       {crew.slice(0, 4).map((s, i) => {
-        const [x, y] = spots[i], tone = !reached ? '#6f8d7e' : s.status === 'needs' ? C.amber : s.status === 'busy' ? HUD : '#E9A58B';
+        const [x, y] = spots[i], tone = !reached ? '#6f8d7e' : s.status === 'needs' ? STATUS.needs : s.status === 'busy' ? STATUS.working : '#9DB3A6';
         return (
           <g key={s.ref} stroke={tone} style={{ opacity: f.power > 0.58 + i * 0.05 ? 1 : 0, transition: 'opacity 0.35s' }}>
             <path d={`M${x} ${y + 9} v-9 h9 M${x} ${y + 25} v9 h9`} />

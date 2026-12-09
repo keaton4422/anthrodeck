@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { execFile } from 'child_process';
+import { execFile, type ChildProcess } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -80,20 +80,50 @@ export async function downloadLocalVoiceModel(): Promise<{ ok: boolean; message:
   }
 }
 
+// Words the pilot is likely to say that the model would otherwise spell as something commoner ("Cloud
+// Code"), put to it as what came before. The end of it counts most, so the sessions' names go last.
+const WORDS = 'Claude Code, AnthroDeck, Steam Deck, Remote Control, pull request, squash and merge, GitHub, commit, branch, repo, deploy, TypeScript, Electron, API, CLI, Opus 5.5, Sonnet, Haiku, bypass permissions, dictation.';
+export function vocabulary(names: string[]): string {
+  let list = '';
+  for (const n of names) { const c = n.replace(/\s+/g, ' ').trim(); if (c && list.length + c.length < 360) list += `${list ? ', ' : ''}${c}`; }
+  return list ? `${WORDS} ${list}.` : WORDS;
+}
+
+// How much of the model's 30 second window (1500 steps) to work through: the speech and some room
+// after it. Much less than half and it starts repeating itself. 0: all of it.
+export function audioContext(seconds: number): number {
+  return seconds > 24 ? 0 : Math.max(768, Math.ceil((seconds + 3) * 50 / 64) * 64);
+}
+
+// With nothing said, the model can give the words it was primed with back.
+export function echoes(text: string, prompt: string): boolean {
+  const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return flat(text).split(' ').length > 8 && flat(prompt).includes(flat(text));
+}
+
+// Drafts give way: to a newer one, and to the real thing once the pilot lets go.
+let drafting: ChildProcess | null = null;
+
 // Transcribe a 16 kHz mono WAV. Returns the text, or null if there's no engine or it failed.
-export async function transcribeWav(wav: ArrayBuffer): Promise<string | null> {
+export async function transcribeWav(wav: ArrayBuffer, names: string[] = [], draft = false): Promise<string | null> {
+  drafting?.kill('SIGKILL');
+  drafting = null;
   const { cli, model } = engine();
   if (!cli || !model) return null;
   const tmp = path.join(app.getPath('temp'), `anthrodeck_voice_${process.hrtime.bigint()}.wav`);
   try {
     fs.writeFileSync(tmp, Buffer.from(wav));
+    const prompt = vocabulary(names);
     const threads = String(Math.max(1, Math.min(4, os.cpus().length)));
     const out = await new Promise<string>((resolve, reject) => {
-      execFile(cli, ['-m', model, '-f', tmp, '-l', 'en', '-t', threads, '-nt', '-np'],
-        { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
-        (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      const child = execFile(cli, ['-m', model, '-f', tmp, '-l', 'en', '-t', threads, '-nt', '-np', '--prompt', prompt,
+        '-ac', String(audioContext((wav.byteLength - 44) / 32_000)), ...(draft ? ['-bs', '1', '-bo', '1'] : [])],
+      { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => { if (drafting === child) drafting = null; if (err) reject(err); else resolve(stdout); });
+      if (draft) drafting = child;
     });
-    return cleanTranscript(out);
+    const text = cleanTranscript(out);
+    return echoes(text, prompt) ? '' : text;
   } catch {
     return null;
   } finally {

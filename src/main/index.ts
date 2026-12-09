@@ -241,6 +241,7 @@ function page(): ClaudePage | null {
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
       onTypingChanged: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:typing', on); },
       onStage: (n) => { if (!win.isDestroyed()) win.webContents.send('claude:stage', n); },
+      onTab: (by) => { if (!win.isDestroyed()) win.webContents.send('claude:tab', by); },
       onTalk: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:talk', on); },
     });
     win.on('closed', () => { claudePage = null; });
@@ -249,9 +250,9 @@ function page(): ClaudePage | null {
 }
 type Bounds = { x: number; y: number; width: number; height: number };
 const whole = (b: Bounds) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) });
-ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds) => {
+ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds, flip?: boolean) => {
   liveEvents.emit('seen', String(ref));
-  page()?.open(String(ref), String(name), whole(b));
+  page()?.open(String(ref), String(name), whole(b), !!flip);
 });
 // Claude Code's own sign-in on the same page (main/claudeLogin.ts).
 ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {
@@ -287,6 +288,10 @@ ipcMain.handle('claude:looks', () => claudePage?.looks() ?? {});
 ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
 // Dictated words for the open session's page: into its message box.
 ipcMain.handle('claude:insert', (_, text: unknown) => (typeof text === 'string' && text.trim() ? claudePage?.insert(text) ?? false : false));
+ipcMain.on('claude:hearing', (_, h: unknown) => {
+  const x = h as { state?: unknown; level?: unknown; words?: unknown } | null;
+  claudePage?.hearing(x && (x.state === 'listening' || x.state === 'writing') ? { state: x.state, level: Number(x.level) || 0, words: String(x.words ?? '').slice(-400) } : null);
+});
 ipcMain.on('claude:shown', (_, shown: boolean) => claudePage?.shown(!!shown));
 ipcMain.on('claude:bottom', () => claudePage?.bottom());
 ipcMain.on('claude:scroll', (_, dy: number) => claudePage?.scroll(Number(dy) || 0));
@@ -563,9 +568,10 @@ ipcMain.handle('preview:detect-dev', () => detectDevPort(ownDevServerPorts()));
 // ─── Local voice (whisper) IPC ────────────────────────────────────────────────
 ipcMain.handle('voice:local-status', () => getLocalVoiceStatus());
 ipcMain.handle('voice:download-model', () => downloadLocalVoiceModel());
-ipcMain.handle('voice:transcribe', async (_, wav: ArrayBuffer) => {
+// `names`: what's on screen to talk about (session names), for the spelling. `draft`: the words so far, while the pilot is still talking.
+ipcMain.handle('voice:transcribe', async (_, wav: ArrayBuffer, names?: unknown, draft?: unknown) => {
   try {
-    return await transcribeWav(wav);
+    return await transcribeWav(wav, Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [], draft === true);
   } catch {
     return null;
   }

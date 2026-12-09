@@ -34,6 +34,7 @@ import { useSeason } from './hooks/useSeason';
 import { DRIVE_MODE_LABELS, nextDriveMode, normalizeModel } from '../main/engine/config';
 import { useVoice } from './hooks/useVoice';
 import { useLive } from './hooks/useLive';
+import { active, nearby, tabBy, tabsFor } from './lib/tabs';
 import { ClaudePage, KeyboardGone, type PageFor } from './components/ClaudePage';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useLocalVoice } from './hooks/useLocalVoice';
@@ -106,6 +107,29 @@ export default function App() {
   const closeRc = useCallback(() => {
     setRcOpen((open) => { if (open?.ref === '' && !open.env) setShowSettings(true); return null; });
   }, []);
+  // The sessions L1 and R1 go through from the open one (lib/tabs.ts), kept until the pilot leaves.
+  const [tabs, setTabs] = useState<RcSession[]>([]);
+  const rosterNow = useRef(roster.sessions);
+  rosterNow.current = roster.sessions;
+  const rcRef = rcOpen?.ref;
+  useEffect(() => {
+    if (!rcOpen?.ref) { setTabs([]); return undefined; }
+    let on = true;
+    setTabs((t) => tabsFor(t, rosterNow.current, rcOpen));
+    const read = () => void window.electronAPI.rcSessions().then((r) => { if (on && r.fresh) setTabs((t) => tabsFor(t, r.sessions, rcOpen)); }).catch(() => {});
+    read();
+    const id = window.setInterval(read, 15_000);
+    return () => { on = false; window.clearInterval(id); };
+  }, [rcRef]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // The ones beside it load ahead, once this one has had the processor to itself.
+  const ahead = rcRef ? nearby(tabs, rcRef).join(' ') : '';
+  useEffect(() => {
+    if (!ahead) return undefined;
+    const t = window.setTimeout(() => window.electronAPI.claudePrewarm(ahead.split(' ')), 1500);
+    return () => window.clearTimeout(t);
+  }, [ahead]);
+  const flipTab = useCallback((by: number) => setRcOpen((open) => (open?.ref ? tabBy(tabs, open.ref, by) : null) ?? open), [tabs]);
+  useEffect(() => window.electronAPI.onClaudeTab(flipTab), [flipTab]);
   // B or Escape in the page itself, or signed in, comes back the same way B here does.
   useEffect(() => window.electronAPI.onClaudeClosed(closeRc), [closeRc]);
   const liveChat = useLiveSession(liveOpen?.sessionId ?? null);
@@ -307,7 +331,10 @@ export default function App() {
 
   const { isListening, transcript, isSupported, startListening, stopListening } =
     useVoice(handleVoiceResult);
-  const localDict = useLocalVoice(handleVoiceResult, voiceProblem);
+  // The sessions' names, so they're spelled right when the pilot says them: the open one last, where it counts most.
+  const spoken = useRef<() => string[]>(() => []);
+  spoken.current = () => [...new Set([...active(roster.sessions).slice(0, 8).map((s) => s.name), ...tabs.map((s) => s.name), rcOpen?.name ?? ''])].filter(Boolean);
+  const localDict = useLocalVoice(handleVoiceResult, voiceProblem, () => spoken.current(), (h) => { if (pageOpen.current || !h) window.electronAPI.claudeHearing(h); });
 
   // The dictation backend: on-device whisper whenever it's ready (the Linux build ships it), else
   // the system's speech recognition where there is one (never inside Electron, see useVoice).
@@ -437,7 +464,7 @@ export default function App() {
     setAlerts((q) => q.slice(1));
     if (alert?.note) return;
     setShowSettings(false); setCockpitOpen(false); setLiveOpen(null);
-    if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished)$/, ''), status: 'idle' });
+    if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished|lost its connection)$/, ''), status: 'idle' });
     else { setRcOpen(null); setShowHome(true); }
   }, [alert]);
 
@@ -927,7 +954,9 @@ export default function App() {
     },
     // R1 paddle: drive mode, even mid-game (the games don't use it). L1+R2: the brake.
     // (Not on the live session screen: that session's mode is set where it runs.)
-    onR1Press: () => { if (!modalActive && !liveOpen) cycleMode(); },
+    // On a session's page L1 and R1 go to the session beside it (here while it loads; after, the page tells main).
+    onL1Press: () => { if (rcOwnsPad) flipTab(-1); },
+    onR1Press: () => { if (rcOwnsPad) flipTab(1); else if (!modalActive && !liveOpen && !rcOpen && (!showHome || cockpitOpen)) cycleMode(); }   /* Home has no session of the Deck's own to set it for */,
     onR2Press: (mod) => {
       if (!mod || cockpitOpen || !isStreaming) return;
       abort();
@@ -1075,6 +1104,8 @@ export default function App() {
       ) : rcOpen ? (
         <ClaudePage
           session={rcOpen}
+          tabs={tabs}
+          onTab={setRcOpen}
           covered={modalActive || cockpitOpen || radialOpen || !!folderPick}
           onBack={closeRc}
           hintsSlot={cockpitOpen ? null : hintsSlot}
@@ -1161,7 +1192,7 @@ export default function App() {
         projectPath={projectPath}
         projectHostLabel={projectHost ? remoteTarget?.label ?? projectHost : null}
         mode={mode}
-        liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
+        liveMode={rcOpen || (showHome && !liveShown && !cockpitOpen) ? '' : liveShown ? liveChat.mode : undefined}
         onCycleMode={cycleMode}
         hintsRef={setHintsSlot}
         battery={battery}

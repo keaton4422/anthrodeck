@@ -176,6 +176,24 @@ body { font-variant-numeric: tabular-nums; }
 @keyframes ad-glow { 0%, 100% { filter: brightness(1.15); } 50% { filter: brightness(0.7); } }
 
 /* The loader between sessions: the terminal comes up, and zooms past as the page takes its place. */
-@keyframes ad-term-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
-@keyframes ad-term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.12); } }
+/* The helmet a session loads behind (SuitUp.tsx): `on` locks its plates in, `open` opens the visor. Moves only
+   transforms and opacity, as transitions, so a page that's ready early turns it round smoothly. */
+.ad-suit-plate { transform: translate(var(--x), var(--y)); transition: transform 0.24s cubic-bezier(0.5, 0, 0.8, 0.4); will-change: transform; }
+.ad-suit.on:not(.open) .ad-suit-plate { transform: none; transition: transform 0.3s cubic-bezier(0.25, 1.35, 0.5, 1) var(--d); }
+.ad-suit-lamp { opacity: 0; transition: opacity 0.25s ease-out calc(var(--d) + 0.3s); }
+.ad-suit.on .ad-suit-lamp { opacity: 1; }
+.ad-suit-core { opacity: 0; transform: scale(0.5); transition: transform 0.4s cubic-bezier(0.2, 1.2, 0.4, 1) 0.06s, opacity 0.2s ease-out 0.06s; will-change: transform, opacity; }
+.ad-suit.on .ad-suit-core { opacity: 1; transform: none; }
+.ad-suit.open .ad-suit-core { opacity: 0; transform: scale(2.6); transition: transform 0.25s ease-in, opacity 0.25s ease-in; }
+.ad-suit-text, .ad-suit-glow { opacity: 0; transition: opacity 0.2s ease-out 0.12s; }
+.ad-suit.on .ad-suit-text, .ad-suit.on .ad-suit-glow { opacity: 1; }
+.ad-suit.open .ad-suit-text, .ad-suit.open .ad-suit-glow { opacity: 0; transition: opacity 0.16s ease-in 0.06s; }
+.ad-suit-turn { animation: ad-turn 9s linear infinite; will-change: transform; }
+.ad-suit-back { animation: ad-turn 26s linear infinite reverse; will-change: transform; }
+.ad-suit-spark { animation: ad-turn 5s linear infinite; will-change: transform; }
+.ad-suit-pulse { animation: ad-suit-pulse 1.5s ease-in-out infinite alternate; will-change: transform, opacity; }
+.ad-suit-live { animation: ad-suit-live 1.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes ad-turn { to { transform: rotate(360deg); } }
+@keyframes ad-suit-pulse { from { transform: scale(0.86); opacity: 0.65; } to { transform: scale(1.12); opacity: 1; } }
+@keyframes ad-suit-live { from { transform: scaleX(0); } to { transform: scaleX(0.82); } }
 @keyframes ad-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }

@@ -15,6 +15,7 @@ interface GamepadActions {
   // Wheel controls: R1 is the drive-mode paddle; R2 (with L1 held, so it is never an accident)
   // is the brake that interrupts Claude.
   onR1Press?: () => void;
+  onL1Press?: () => void;    // only where L1 isn't held for something else (a session's page)
   onR2Press?: (modifier: boolean) => void;
   onDpadUp?: () => void;
   onDpadDown?: () => void;
@@ -104,6 +105,7 @@ export function useGamepad(actions: GamepadActions) {
         if (pressed(BTN.Y) && !prevButtons[BTN.Y]) acts.onYPress?.(modifier);
         if (pressed(BTN.START) && !prevButtons[BTN.START]) acts.onStartPress?.();
         if (pressed(BTN.RB) && !prevButtons[BTN.RB]) acts.onR1Press?.();
+        if (pressed(BTN.LB) && !prevButtons[BTN.LB]) acts.onL1Press?.();
 
         // Stick clicks
         if (pressed(BTN.L3) && !prevButtons[BTN.L3]) acts.onL3Press?.();

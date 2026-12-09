@@ -45,7 +45,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('steam:state', h);
     return () => { ipcRenderer.removeListener('steam:state', h); };
   },
-  claudeOpen: (ref: string, name: string, bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('claude:open', ref, name, bounds),
+  claudeOpen: (ref: string, name: string, bounds: { x: number; y: number; width: number; height: number }, flip?: boolean) => ipcRenderer.invoke('claude:open', ref, name, bounds, flip),
   claudeEngineSignIn: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('claude:engine-sign-in', bounds),
   claudeEnvs: () => ipcRenderer.invoke('claude:envs'),
   claudeNewTask: (env: string, bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('claude:new-task', env, bounds),
@@ -60,6 +60,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const h = (_: unknown, on: boolean) => cb(on);
     ipcRenderer.on('claude:talk', h);
     return () => { ipcRenderer.removeListener('claude:talk', h); };
+  },
+  claudeHearing: (h: { state: 'listening' | 'writing'; level: number; words: string } | null) => ipcRenderer.send('claude:hearing', h),
+  onClaudeTab: (cb: (by: number) => void) => {
+    const h = (_: unknown, by: number) => cb(by);
+    ipcRenderer.on('claude:tab', h);
+    return () => { ipcRenderer.removeListener('claude:tab', h); };
   },
   onClaudeStage: (cb: (stage: number) => void) => {
     const h = (_: unknown, stage: number) => cb(stage);
@@ -285,7 +291,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Local voice (whisper) ─────────────────────────────────────────────────
   voiceLocalStatus: () => ipcRenderer.invoke('voice:local-status'),
   voiceDownloadModel: () => ipcRenderer.invoke('voice:download-model'),
-  voiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('voice:transcribe', wav),
+  voiceTranscribe: (wav: ArrayBuffer, names?: string[], draft?: boolean) => ipcRenderer.invoke('voice:transcribe', wav, names, draft),
 
   // ── API key pairing ───────────────────────────────────────────────────────
   pairStart: () => ipcRenderer.invoke('pair:start'),

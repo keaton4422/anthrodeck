@@ -18,7 +18,7 @@ import { Glyph, withGlyphs } from './Glyph';
 import { BarHint } from './StatusBar';
 import { CommsRail, RAIL_W } from './CommsRail';
 import { turnOf, type Turn } from '../lib/intermission';
-import { C } from '../lib/ui';
+import { C, STATUS } from '../lib/ui';
 import { ShootChoice, type ShotChoice } from './ShootChoice';
 
 // The result of the lap just finished: real XP and real outcomes, shown over the track.
@@ -214,9 +214,9 @@ export default function GameCanvas({
             pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 12px', borderRadius: 999,
             fontSize: 14, fontWeight: 600, cursor: 'pointer', border: '1px solid #2A2A2A', background: 'rgba(14,15,17,0.8)', color: C.text,
           }}>
-            {counts['needs-you'] > 0 && <span style={{ color: C.amber }}>● {counts['needs-you']} need you</span>}
-            {counts['your-turn'] > 0 && <span style={{ color: C.clay }}>● {counts['your-turn']} your turn</span>}
-            {counts.working > 0 && <span style={{ color: C.green }}>● {counts.working} working</span>}
+            {counts['needs-you'] > 0 && <span style={{ color: STATUS.needs }}>● {counts['needs-you']} need you</span>}
+            {counts['your-turn'] > 0 && <span style={{ color: STATUS.turn }}>● {counts['your-turn']} your turn</span>}
+            {counts.working > 0 && <span style={{ color: STATUS.working }}>● {counts.working} working</span>}
             <Glyph b="Y" />
           </button>
         )}

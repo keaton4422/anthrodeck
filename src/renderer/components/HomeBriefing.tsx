@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionLook } from '../types';
-import { C } from '../lib/ui';
+import { C, STATUS } from '../lib/ui';
 import { lastBusyAt, minutes, spark, type Track } from '../lib/activity';
 import { activeCols, IDLE_COLS } from '../lib/briefing';
 
@@ -15,7 +15,7 @@ export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
 export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
-const TONE: Record<Op, string> = { needs: C.amber, working: C.green, turn: C.clay, idle: '#7A7772', here: '#7FB3E0' };
+const TONE: Record<Op, string> = { ...STATUS, here: STATUS.turn };
 const WORD: Record<Op, string> = { needs: 'Needs You', working: 'Working', turn: 'Finished', idle: 'Standing By', here: 'On This Deck' };
 
 interface Props {
@@ -181,10 +181,10 @@ function Readout({ o }: { o: Objective }) {
         <div style={{ fontSize: 15, fontWeight: 600, color: tone }}>{state}</div>
         <div style={{ fontSize: 22, fontWeight: 700, color: C.text, lineHeight: 1.22, marginTop: 3, ...lines(2) }}>{o.name}</div>
         {/* Keeps its line when there's nothing on it, so the rest doesn't move. */}
-        <div style={{ fontFamily: MONO, fontSize: 13.5, height: 20, marginTop: 5, color: C.green, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.op === 'working' ? l?.doing : ''}</div>
+        <div style={{ fontFamily: MONO, fontSize: 13.5, height: 20, marginTop: 5, color: STATUS.working, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.op === 'working' ? l?.doing : ''}</div>
       </div>
       {l?.question && (
-        <div style={{ flexShrink: 0, padding: '12px 14px', borderRadius: 9, background: `${C.amber}18`, border: `1px solid ${C.amber}55` }}>
+        <div style={{ flexShrink: 0, padding: '12px 14px', borderRadius: 9, background: `${STATUS.needs}14`, border: `1px solid ${STATUS.needs}55` }}>
           <div style={{ fontSize: 17, fontWeight: 600, color: C.text, lineHeight: 1.35, ...lines(3) }}>{l.question}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>{l.options.map((x) => <span key={x} style={{ fontSize: 14, color: C.text, padding: '4px 10px', borderRadius: 7, background: 'rgba(255,255,255,0.09)' }}>{x}</span>)}</div>
         </div>
@@ -194,7 +194,7 @@ function Readout({ o }: { o: Objective }) {
           <Label right={`${p.done} of ${p.of} Done`}>Progress</Label>
           {around(l!.steps, 7).map((s) => (
             <div key={s.text} style={{ display: 'flex', gap: 10, fontSize: 15.5, lineHeight: '27px', color: s.state === 'now' ? C.text : s.state === 'done' ? C.dim : '#A6A29B' }}>
-              <span style={{ width: 16, textAlign: 'center', color: s.state === 'done' ? C.green : s.state === 'now' ? C.clay : C.faint, animation: s.state === 'now' && o.op === 'working' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }}>{s.state === 'done' ? '✓' : s.state === 'now' ? '●' : '○'}</span>
+              <span style={{ width: 16, textAlign: 'center', color: s.state === 'done' ? C.green : s.state === 'now' ? STATUS.working : C.faint, animation: s.state === 'now' && o.op === 'working' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }}>{s.state === 'done' ? '✓' : s.state === 'now' ? '●' : '○'}</span>
               <span style={{ flex: 1, minWidth: 0, fontWeight: s.state === 'now' ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.text}</span>
             </div>
           ))}

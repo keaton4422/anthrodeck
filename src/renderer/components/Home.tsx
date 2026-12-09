@@ -6,7 +6,8 @@ import { useLive } from '../hooks/useLive';
 import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
 import { BarHint } from './StatusBar';
-import { C, folderName, liveSource } from '../lib/ui';
+import { active, theirTurn } from '../lib/tabs';
+import { C, folderName, liveSource, STATUS } from '../lib/ui';
 import { HomeBriefing, type Objective } from './HomeBriefing';
 import { moveBrief } from '../lib/briefing';
 import { observe, trackOf, lastBusyAt, minutes } from '../lib/activity';
@@ -40,14 +41,12 @@ const VIEW_KEY = 'anthrodeck.homeView';
 // done or waiting on the pilot.
 const LANES = [
   { key: 'idle', title: 'Not Running', color: '#8A8A8A', empty: 'Nothing parked.' },
-  { key: 'running', title: 'Running', color: C.green, empty: 'Nothing running right now.' },
-  { key: 'done', title: 'Finished · Needs You', color: C.clay, empty: 'Nothing waiting on you.' },
+  { key: 'running', title: 'Running', color: STATUS.working, empty: 'Nothing running right now.' },
+  { key: 'done', title: 'Finished · Needs You', color: STATUS.needs, empty: 'Nothing waiting on you.' },
 ] as const;
 // What A does on the briefing, by what the session is up to.
 const VERB = { needs: 'Answer', working: 'Watch', turn: 'Review', idle: 'Start Up', here: 'Open' } as const;
 
-// Finished, and the pilot's turn: seen finishing, or its reply came through the plugin.
-const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s.said);
 function laneOf(item: Item): number {
   if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
   if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.status === 'needs' || theirTurn(item.session) ? 2 : 0;
@@ -102,7 +101,7 @@ const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
 // With none of those, the first one: whichever is opened, it then goes to a claude.ai already running.
 function likeliest(all: RcSession[]): string[] {
-  const next = [...all.filter((x) => x.status === 'needs'), ...all.filter(theirTurn), ...all.filter((x) => x.status === 'busy')];
+  const next = active(all);
   return (next.length ? next : all.filter((x) => x.status !== 'offline').slice(0, 1)).map((x) => x.ref);
 }
 
@@ -397,7 +396,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const asks = item.session.status === 'needs';
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
-                  <Kicker color={asks ? C.amber : busy ? C.green : theirTurn(item.session) ? C.clay : C.faint} pulse={busy || asks}>
+                  <Kicker color={asks ? STATUS.needs : busy ? STATUS.working : theirTurn(item.session) ? STATUS.turn : C.faint} pulse={busy || asks}>
                     {asks ? 'Needs You' : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
@@ -407,14 +406,14 @@ const Home = forwardRef<HomeNav, Props>(function Home(
                   </Kicker>
                   <Title>{item.session.name}</Title>
                   {busy && looks[item.session.ref]?.doing
-                    ? <div style={{ fontSize: 15, color: C.green, marginTop: 4, fontFamily: 'JetBrains Mono, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>› {looks[item.session.ref].doing}</div>
+                    ? <div style={{ fontSize: 15, color: STATUS.working, marginTop: 4, fontFamily: 'JetBrains Mono, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>› {looks[item.session.ref].doing}</div>
                     : item.session.said && <div style={{ fontSize: 16, color: C.dim, marginTop: 4, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.session.said}</div>}
                 </Row>
               );
             }
             if (item.kind === 'live') {
               const s = item.entry.session;
-              const tone = item.group === 'needs' ? C.amber : item.group === 'working' ? C.green : C.clay;
+              const tone = item.group === 'needs' ? STATUS.needs : item.group === 'working' ? STATUS.working : STATUS.turn;
               const label = item.group === 'needs'
                 ? `Needs You${item.entry.waiting > 1 ? ` · ${item.entry.waiting} questions` : ''}`
                 : item.group === 'turn' ? 'Your Turn' : 'Working';
@@ -454,7 +453,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <span className="ad-spark" style={{ fontSize: 34, color: C.clay, lineHeight: 1, display: 'inline-block', animation: working ? 'spark-spin 6s linear infinite' : undefined }}>✻</span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 26, fontWeight: 700, color: C.text }}>{greeting}</div>
-            <div style={{ fontSize: 16, color: needs && !catching ? C.amber : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
+            <div style={{ fontSize: 16, color: needs && !catching ? STATUS.needs : C.dim, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</div>
           </div>
         </div>
       </div>
@@ -612,8 +611,8 @@ function Row({ focused, accent, quiet, index = 0, onClick, children }: {
         textAlign: 'left', width: '100%', cursor: 'pointer', borderRadius: 16, padding: '14px 18px',
         background: focused
           ? 'linear-gradient(160deg, rgba(217,119,87,0.16), rgba(217,119,87,0.05))'
-          : accent ? 'linear-gradient(160deg, #221c15, #191612)' : 'linear-gradient(160deg, #1b1a18, #151514)',
-        border: `1px solid ${focused ? C.clay : accent ? 'rgba(217,163,91,0.35)' : '#242321'}`,
+          : accent ? 'linear-gradient(160deg, #16211b, #131815)' : 'linear-gradient(160deg, #1b1a18, #151514)',
+        border: `1px solid ${focused ? C.clay : accent ? 'rgba(111,220,159,0.35)' : '#242321'}`,
         // The console's focus ring: unmistakable at arm's length, and a little lift.
         boxShadow: focused ? `0 0 0 2px ${C.clay}, 0 8px 26px rgba(217,119,87,0.22)` : '0 1px 0 rgba(255,255,255,0.02) inset',
         transform: focused ? 'translateY(-2px)' : 'none',
