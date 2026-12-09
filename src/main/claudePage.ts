@@ -152,7 +152,7 @@ export class Settling {
 // second never comes, the page shows by itself.
 const FADE_READY_JS = `(() => { const s = document.documentElement.style; s.opacity = '0'; setTimeout(() => { s.opacity = ''; }, 1200); })()`;
 const FADE_IN_JS = `(() => { const e = document.documentElement; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); e.style.opacity = ''; })()`;
-const LEAVE_MS = 200;      // the loader's way out (TermLoader)
+const LEAVE_MS = 260;      // the loader's way out (SuitUp: the visor opening)
 const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the loader's line types out
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
 // Down to the latest: claude.ai's own "jump to latest", then the scroller's end, twice (its

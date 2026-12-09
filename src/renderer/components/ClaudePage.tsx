@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { BarHint } from './StatusBar';
 import { C } from '../lib/ui';
 import { settlePad } from '../lib/shown';
-import { TermLoader } from './TermLoader';
+import { SuitUp } from './SuitUp';
 
 // A Remote Control session's own claude.ai page (main/claudePage.ts): its whole transcript,
 // prompts and approvals, with nothing installed on the computer it runs on. The main process
@@ -71,9 +71,9 @@ export function ClaudePage({ session, covered, onBack, hintsSlot }: Props) {
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
         {session.ref
-          ? <TermLoader key={session.ref} stage={stage} command={`claude open "${session.name}"`} steps={['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
+          ? <SuitUp key={session.ref} stage={stage} over="Linking to" title={session.name} steps={['Reach Your Computer', 'Load the Conversation', 'Hand You the Controls']} />
           : session.env
-            ? <TermLoader key={session.env} leaving={stage === 3} command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
+            ? <SuitUp key={session.env} leaving={stage === 3} over="New Task in" title={session.env} steps={['Start a Session', 'Pick the Folder', 'Open the Keyboard']} />
             : null}
         {typing && <KeyboardGone onTap={() => window.electronAPI.claudeTypingDone()} />}
       </div>

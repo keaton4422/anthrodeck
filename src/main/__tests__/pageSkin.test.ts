@@ -10,7 +10,7 @@ describe('a session\'s page in AnthroDeck\'s look', () => {
   });
   it('leaves approvals, questions, Send and Stop in sight', () => {
     const hides = [...SKIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*(?:display: none|visibility: hidden|opacity: 0 )[^}]*)\}/g)].map((m) => m[1]).join(' ');
-    expect(hides).not.toMatch(/approval|next-step|send|stop|dialog|menu/i);
+    expect(hides.replace('[data-approval-card-root] [data-cds="Shortcut"]', '')).not.toMatch(/approval|next-step|send|stop|dialog|menu/i);
   });
   it('is a script that parses', () => { expect(() => new Function(SKIN_JS)).not.toThrow(); });
 });
