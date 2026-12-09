@@ -1,9 +1,10 @@
 // The start-up's clock (components/StartUp.tsx). It's tied to the real wait: power climbs quickly, then ever
 // slower toward HOLD while the sessions are still coming in, and only reaches full once they have.
-export const LEAST_MS = 3800;      // long enough to see it through when everything answers at once
+export const SUIT_MS = 2000;       // putting the suit on, before the cockpit's own start
+export const LEAST_MS = 5200;      // long enough to see it through when everything answers at once
 export const MOST_MS = 30_000;     // then in anyway: Home shows the last known sessions and says so
 export const FULL_MS = 700;        // from wherever it is to full power
-export const LAUNCH_MS = 1500;     // out of the bay, and into the main display
+export const LAUNCH_MS = 1900;     // out of the bay, and into the main display
 const HOLD = 0.9;
 const RISE_MS = 4200;
 
@@ -11,7 +12,7 @@ export interface BootState { power: number; launch: number; done: boolean }
 
 // `readyAt`: ms into the start-up when the sessions were in (null: not yet).
 export function bootState(t: number, readyAt: number | null): BootState {
-  const climb = (ms: number) => HOLD * (1 - Math.exp(-Math.max(0, ms) / RISE_MS));
+  const climb = (ms: number) => HOLD * (1 - Math.exp(-Math.max(0, ms - SUIT_MS) / RISE_MS));
   const go = Math.min(MOST_MS, readyAt === null ? MOST_MS : Math.max(readyAt, LEAST_MS));
   if (t < go) return { power: climb(t), launch: 0, done: false };
   const from = climb(go);
@@ -28,13 +29,24 @@ export const SYSTEMS = { left: 0.14, centre: 0.24, right: 0.38, hud: 0.55, clear
 export type System = keyof typeof SYSTEMS;
 export const isOn = (s: System, power: number): boolean => power >= SYSTEMS[s];
 
-// Eyes opening on the cockpit: a first look, a blink, then awake. 0 shut, 1 open.
-export function eyes(t: number): number {
-  const ease = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-  if (t < 620) return ease((t - 120) / 500) * 0.55;
-  if (t < 820) return 0.55 - ease((t - 620) / 200) * 0.45;
-  return 0.1 + ease((t - 820) / 520) * 0.9;
-}
+// Every third switch starts an engine. One catching jolts the cockpit, and its needle kicks past its mark
+// and swings back to it. `ms`: since it caught.
+export const ENGINES = 4;
+export const enginesOn = (switches: number): number => Math.min(ENGINES, Math.floor(switches / 3));
+export const jolt = (ms: number): number => (ms < 0 || ms > 1200 ? 0 : Math.exp(-ms / 240) * Math.cos(ms / 17));
+export const needle = (ms: number): number => (ms <= 0 ? 0 : 1 - Math.exp(-ms / 420) * Math.cos(ms / 130));
+
+// Out of the bay, then into the main display: both start and end gently. `launch`: 0 to 1.
+const smooth = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * c * (c * (c * 6 - 15) + 10); };
+export const surgeOf = (launch: number): number => smooth(launch / 0.72);
+export const leanOf = (launch: number): number => Math.max(0, Math.min(1, (launch - 0.5) / 0.5)) ** 2.4;
+
+// The suit first: its plates lock in and its core charges, then the visor clears on the cockpit.
+export const charged = (t: number): number => Math.max(0, Math.min(1, (t - 800) / (SUIT_MS - 1000)));
+export const sight = (t: number): number => Math.max(0, Math.min(1, (t - SUIT_MS) / 600));
+// Pilot and machine: how far apart their rings are on the windshield, 1 to 0. They only meet at full power,
+// which takes the sessions being in.
+export const apart = (power: number): number => Math.max(0, Math.min(1, (1 - power) / (1 - SYSTEMS.hud)));
 
 // "11h 52m", "2 days": how long the pilot was away.
 export function away(ms: number): string {

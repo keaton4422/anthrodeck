@@ -152,9 +152,9 @@ export class Settling {
 // second never comes, the page shows by itself.
 const FADE_READY_JS = `(() => { const s = document.documentElement.style; s.opacity = '0'; setTimeout(() => { s.opacity = ''; }, 1200); })()`;
 const FADE_IN_JS = `(() => { const e = document.documentElement; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); e.style.opacity = ''; })()`;
-const LEAVE_MS = 260;      // the loader's way out (SuitUp: the visor opening)
-const HOLD_MS = 350;       // how long the helmet holds off when going from session to session (ClaudePage.tsx)
-const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the helmet closes before it opens
+const LEAVE_MS = 200;      // the loader's way out (TermLoader)
+const FLIP_MS = 380;       // the same from the session beside it (L1, R1): a shorter line to type
+const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the loader's line types out
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
 // Down to the latest: claude.ai's own "jump to latest", then the scroller's end, twice (its
 // transcript draws rows as they come into view, which can grow it once more).
@@ -640,8 +640,6 @@ export class ClaudePage {
   private readyTimer: NodeJS.Timeout | null = null;
   private leaving = -1;      // the opening (`finding`) whose loader is on its way out
   private learnedAt = 0;
-  private flip = false;      // opened from the session beside it
-  private openedAt = 0;
   private typing = false;
   // The session the current page is on, and the pages of the last few left open in the background
   // (most recent last): going back to one shows it at once, already up to date.
@@ -747,10 +745,8 @@ export class ClaudePage {
 
   // Show the page for a session (by its ref and name), or with no ref to sign in, where the
   // interface leaves room for it.
-  // `flip`: from the session beside it (L1, R1), so a page already loaded comes up with no loader.
+  // `flip`: from the session beside it (L1, R1): a page already loaded comes up after the loader's short line.
   open(ref: string, name: string, space: Rectangle, flip = false): void {
-    this.flip = flip;
-    this.openedAt = Date.now();
     const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
     // Being loaded ahead: that page, as far as it's got. Another one being loaded would only slow this
     // one down: it's dropped, or used for this if there's no other page to use.
@@ -778,7 +774,7 @@ export class ClaudePage {
       }
       void Promise.all([
         Promise.race([wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]),
-        new Promise((r) => setTimeout(r, flip ? 0 : SWITCH_MS)),
+        new Promise((r) => setTimeout(r, flip ? FLIP_MS : SWITCH_MS)),
       ]).then(() => { if (finding === this.finding) this.reveal(); });
       return;
     }
@@ -1102,7 +1098,7 @@ export class ClaudePage {
     const finding = this.leaving = this.finding;
     this.deps.onStage?.(3);
     const within = (js: string) => Promise.race([wc.executeJavaScript(js).catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
-    void Promise.all([within(FADE_READY_JS), new Promise((r) => setTimeout(r, this.flip && Date.now() - this.openedAt < HOLD_MS ? 0 : LEAVE_MS))]).then(() => {
+    void Promise.all([within(FADE_READY_JS), new Promise((r) => setTimeout(r, LEAVE_MS))]).then(() => {
       if (finding !== this.finding) return;
       this.uncover();
       return within(FADE_IN_JS);

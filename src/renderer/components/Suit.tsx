@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react';
+import { memo } from 'react';
 import { C } from '../lib/ui';
 
-// What the pilot sees while a session's claude.ai page gets ready out of sight (main/claudePage.ts
-// keeps it hidden until it's on the session and drawn): the inside of a helmet. The armour locks in
-// round the view plate by plate, the core charges as far as the page has really got, and once the
-// link is made the visor opens on the session. Everything that moves is its own layer moved by the
-// compositor, so it stays smooth while claude.ai takes the Deck's processor.
+// The pilot's suit, from inside, at the start of the start-up (StartUp.tsx): the armour locks in round their
+// head plate by plate and its core comes up; then the visor clears on the cockpit, with the plates left
+// at the edge of sight, and the core goes down into the machine's reactor. Everything that moves is its own
+// layer moved by the compositor (global.css), so it stays smooth while claude.ai starts behind it.
 
 const HUD = '#8FE3B5';
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
-const W = 1280, H = 752;
+const W = 1280, H = 752;   // the plates' drawing, stretched to the screen
 
 // The plates, outermost first, on a 1280 x 752 view: their corners, where they come in from, and when.
 // They reach past the edges, so a plate that overshoots shows no gap.
@@ -32,53 +31,27 @@ const PLATES: Plate[] = [
 ];
 
 interface Props {
-  title: string;        // what's being linked: the session's name, or the new task's folder
-  over: string;         // the line above it
-  steps: string[];      // what it's doing, in order
-  stage?: number;       // how far it really is: step n is under way once stage n is reached (3: ready)
-  hold?: number;        // wait this long (ms) before closing, for a page that may be there at once
-  leaving?: boolean;    // ready: the visor opens and the page takes its place
+  on: boolean;       // the plates lock in, the core comes up
+  worn: boolean;     // it's on: the visor clears, the plates ease back to the edge of sight, the core goes to the reactor
+  charge: number;    // the core's cells lit, 0 to CELLS
+  title: string;
+  sub: string;
 }
 
-export function SuitUp({ title, over, steps, stage, hold = 0, leaving = stage === 3 }: Props) {
-  const [on, setOn] = useState(false);
-  const [timed, setTimed] = useState(0);        // with no stage to go by, the steps go by the clock
-  useEffect(() => {
-    const t = window.setTimeout(() => setOn(true), Math.max(40, hold));   // after its first frame, so it moves in
-    return () => window.clearTimeout(t);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (stage !== undefined || timed >= steps.length - 1) return undefined;
-    const t = window.setTimeout(() => setTimed((n) => n + 1), 1100 + timed * 250);
-    return () => window.clearTimeout(t);
-  }, [stage, timed, steps.length]);
-  const at = leaving ? steps.length : Math.min(steps.length - 1, stage ?? timed);
-
+export const Suit = memo(function Suit({ on, worn, charge, title, sub }: Props) {
   return (
-    <div className={`ad-suit${on ? ' on' : ''}${leaving ? ' open' : ''}`} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#141413', fontFamily: MONO }}>
-      <div className="ad-suit-glow" style={{ position: 'absolute', inset: 0, background: 'radial-gradient(ellipse 46% 56% at 50% 41%, rgba(217,119,87,0.26), rgba(217,119,87,0.06) 60%, transparent)' }} />
-      <Core at={at} of={steps.length} />
-      <div className="ad-suit-text" style={{ position: 'absolute', left: '17%', right: '17%', top: '65.5%', textAlign: 'center' }}>
-        <div style={{ fontSize: 14, letterSpacing: 3, color: HUD }}>{leaving ? 'Linked' : over}</div>
-        <div style={{ marginTop: 4, fontSize: 25, fontWeight: 600, color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</div>
-        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'center', gap: 14 }}>
-          {steps.map((s, i) => {
-            const done = i < at, live = i === at;
-            return (
-              <div key={s} style={{ width: 228, textAlign: 'left', fontSize: 14, color: done ? HUD : live ? C.text : '#6f6a63', transition: 'color 0.2s' }}>
-                <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.09)', overflow: 'hidden', marginBottom: 8 }}>
-                  <div className={live ? 'ad-suit-live' : undefined} style={{ height: '100%', background: done ? HUD : C.clay, transformOrigin: '0 50%', transform: `scaleX(${done ? 1 : 0})`, transition: 'transform 0.2s ease-out' }} />
-                </div>
-                <span style={{ whiteSpace: 'nowrap' }}>{s}</span>
-              </div>
-            );
-          })}
-        </div>
+    <div className={`ad-suit${on ? ' on' : ''}${worn ? ' worn' : ''}`} style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', fontFamily: MONO }}>
+      <div className="ad-suit-dark" style={{ position: 'absolute', inset: 0, background: 'radial-gradient(ellipse 46% 56% at 50% 41%, #2c1a13, #0d0b0a 62%, #060505)' }} />
+      <Core lit={charge} />
+      <div className="ad-suit-text" style={{ position: 'absolute', left: '17%', right: '17%', top: '67%', textAlign: 'center' }}>
+        <div style={{ fontSize: 28, fontWeight: 600, color: C.text }}>{title}</div>
+        <div style={{ marginTop: 8, fontSize: 17, letterSpacing: 1, color: HUD }}>{sub}</div>
       </div>
+      <div className="ad-suit-sweep" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120, background: 'linear-gradient(180deg, transparent, rgba(143,227,181,0.20) 90%, rgba(210,255,230,0.75))' }} />
       {PLATES.map((p, i) => <Armour key={i} p={p} />)}
     </div>
   );
-}
+});
 
 // One plate of the helmet, drawn once in a layer of its own and slid into place.
 function Armour({ p }: { p: Plate }) {
@@ -113,16 +86,15 @@ function Armour({ p }: { p: Plate }) {
 const R = 180;   // half the core's drawing
 const polar = (deg: number, r: number) => { const a = ((deg - 90) * Math.PI) / 180; return `${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`; };
 const arc = (from: number, to: number, r: number) => `M${polar(from, r)} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${polar(to, r)}`;
-const CELLS = 12;
+export const CELLS = 12;
 
-// The core: Claude's spark, the cells round it lit as far as the page has got, and rings that turn.
-function Core({ at, of }: { at: number; of: number }) {
-  const lit = Math.round((Math.min(of, at + 0.4) / of) * CELLS);
+// The core: Claude's spark, the cells round it lighting as it charges, and rings that turn.
+function Core({ lit }: { lit: number }) {
   const layer = (cls: string, kids: React.ReactNode) => (
     <svg className={cls} viewBox={`${-R} ${-R} ${R * 2} ${R * 2}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>{kids}</svg>
   );
   return (
-    <div className="ad-suit-core" style={{ position: 'absolute', left: '50%', top: '38.5%', width: 350, height: 350, marginLeft: -175, marginTop: -175 }}>
+    <div className="ad-suit-core" style={{ position: 'absolute', left: '50%', top: '38%', width: 350, height: 350, marginLeft: -175, marginTop: -175 }}>
       {layer('ad-suit-turn', <g fill="none" stroke={HUD} strokeWidth="2" opacity="0.75">
         {[8, 128, 248].map((a) => <path key={a} d={arc(a, a + 74, 168)} />)}
         {[8, 128, 248].map((a) => <path key={a} d={arc(a + 88, a + 106, 168)} strokeWidth="7" />)}

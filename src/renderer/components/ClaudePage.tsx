@@ -6,7 +6,7 @@ import { C, STATUS } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 import { theirTurn } from '../lib/tabs';
 import { Glyph } from './Glyph';
-import { SuitUp } from './SuitUp';
+import { TermLoader } from './TermLoader';
 
 // A Remote Control session's own claude.ai page (main/claudePage.ts): its whole transcript,
 // prompts and approvals, with nothing installed on the computer it runs on. The main process
@@ -37,7 +37,7 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
   const [stage, setStage] = useState(0);
   useEffect(() => window.electronAPI.onClaudeStage(setStage), []);
 
-  const flipped = useRef(false);     // came from the session beside it: the helmet only closes if the page isn't there at once
+  const flipped = useRef(false);     // came from the session beside it: the loader's quicker version
   useEffect(() => {
     setStage(0);
     const el = spot.current;
@@ -78,9 +78,9 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
       {/* Under the page: seen only until the page is on the session (main/claudePage.ts). */}
       <div ref={spot} style={{ flex: 1, minHeight: 0, position: 'relative', background: '#141413' }}>
         {session.ref
-          ? <SuitUp key={session.ref} stage={stage} hold={flipped.current ? 350 : 0} over="Linking to" title={session.name} steps={['Reach Your Computer', 'Load the Conversation', 'Hand You the Controls']} />
+          ? <TermLoader key={session.ref} stage={stage} quick={flipped.current} command={flipped.current ? `claude switch "${session.name}"` : `claude open "${session.name}"`} steps={flipped.current ? ['switching sessions', 'catching up'] : ['reaching your computer over Remote Control', 'loading the conversation', 'setting up the controls']} />
           : session.env
-            ? <SuitUp key={session.env} leaving={stage === 3} over="New Task in" title={session.env} steps={['Start a Session', 'Pick the Folder', 'Open the Keyboard']} />
+            ? <TermLoader key={session.env} leaving={stage === 3} command={`claude new --in ${session.env}`} steps={['starting a new session', `picking the folder ${session.env}`, 'opening the keyboard']} />
             : null}
         {typing && <KeyboardGone onTap={() => window.electronAPI.claudeTypingDone()} />}
       </div>

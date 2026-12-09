@@ -1183,7 +1183,7 @@ export default function App() {
       )}
 
       {/* The one bar, along the bottom (components/StatusBar.tsx). */}
-      {boot && homeUp && <StartUp key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} onDone={endBoot} />}
+      {boot && homeUp && <StartUp key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} haptics={haptics} onDone={endBoot} />}
       <StatusBar
         isListening={dictationListening}
         isTranscribing={transcribing}
