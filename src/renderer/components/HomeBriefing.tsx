@@ -95,7 +95,7 @@ function progress(o: Objective): { done: number; of: number; now: string | null 
 function headline(o: Objective): string {
   const l = o.look;
   if (o.op === 'needs') return l?.question || o.line || 'Waiting for your answer';
-  if (o.op === 'working') return progress(o)?.now || l?.said || o.line || 'At work. Its latest shows here once its page is loaded.';
+  if (o.op === 'working') return progress(o)?.now || l?.said || o.line || '';   // nothing read yet: Loading shows in its place
   if (o.op === 'turn') return l?.question || l?.recap || l?.said || o.line || 'Done. Open it to see what it did.';
   return o.line || o.meta || '';
 }
@@ -122,7 +122,7 @@ function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; 
         {p && <span style={{ marginLeft: 'auto', color: C.text }}>{p.done} of {p.of}</span>}
       </span>
       <span style={{ fontSize: roomy ? 20 : 17, fontWeight: 700, lineHeight: 1.22, flexShrink: 0, display: '-webkit-box', WebkitLineClamp: roomy ? 2 : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{o.name}</span>
-      <span style={{ fontSize: 15, lineHeight: 1.4, color: o.op === 'needs' ? C.text : '#B5B1AA', minHeight: 0, display: '-webkit-box', WebkitLineClamp: roomy ? (p ? 1 : 3) : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', flexShrink: 0, fontWeight: p ? 600 : 400 }}>{headline(o)}</span>
+      <span style={{ fontSize: 15, lineHeight: 1.4, color: o.op === 'needs' ? C.text : '#B5B1AA', minHeight: 0, display: '-webkit-box', WebkitLineClamp: roomy ? (p ? 1 : 3) : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', flexShrink: 0, fontWeight: p ? 600 : 400 }}>{headline(o) || <Loading lines={roomy ? 2 : 1} tone={tone} />}</span>
       {roomy && p && o.look?.said && <span style={{ fontSize: 14.5, lineHeight: 1.4, color: C.dim, minHeight: 0, ...lines(2) }}>{o.look.said}</span>}
       <span style={{ marginTop: 'auto', flexShrink: 0 }}>{p ? <Steps done={p.done} of={p.of} working={o.op === 'working'} tone={tone} /> : <Hour track={o.track} tone={tone} height={10} />}</span>
     </button>
@@ -142,6 +142,19 @@ function Parked({ o, focused, onClick }: { o: Objective; focused: boolean; onCli
       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
       {o.recentAt && <span style={{ fontSize: 12.5, color: STATUS.recent, flexShrink: 0 }}>{ago(Date.now() - o.recentAt)}</span>}
     </button>
+  );
+}
+
+// What a session says isn't read yet (its page is still coming in): Claude's spark turning, and lines of
+// the text to come with a sheen running over them.
+function Loading({ lines: n, tone }: { lines: number; tone: string }) {
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 9, paddingTop: 3 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: C.dim }}>
+        <span style={{ display: 'inline-block', color: tone, animation: 'spark-spin 1.6s linear infinite', lineHeight: 1 }}>✻</span>Loading
+      </span>
+      {Array.from({ length: n }, (_, i) => <span key={i} className="ad-skel" style={{ width: `${[92, 74, 83][i % 3]}%` }} />)}
+    </span>
   );
 }
 
@@ -214,7 +227,7 @@ function Readout({ o }: { o: Objective }) {
       {(text || quiet) && (
         <div style={{ flexShrink: 0 }}>
           <Label>{l?.recap ? 'Where It Stands' : 'Latest From Claude'}</Label>
-          <div style={{ fontSize: 15.5, lineHeight: 1.48, color: text ? '#D6D2CA' : C.dim, ...lines(p ? 4 : 7) }}>{text || 'Getting its latest…'}</div>
+          {text ? <div style={{ fontSize: 15.5, lineHeight: 1.48, color: '#D6D2CA', ...lines(p ? 4 : 7) }}>{text}</div> : <Loading lines={3} tone={tone} />}
         </div>
       )}
       {l?.asked && (

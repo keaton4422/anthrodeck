@@ -192,4 +192,8 @@ body { font-variant-numeric: tabular-nums; }
 .ad-puff { border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(255,246,236,0.2), rgba(255,246,236,0.08) 45%, transparent 70%); animation: ad-puff 1s cubic-bezier(0.1, 0.6, 0.3, 1) both; will-change: transform, opacity; }
 @keyframes ad-strike { 0% { opacity: 0; } 30% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
 @keyframes ad-puff { 0% { opacity: 0; transform: scale(0.15); } 18% { opacity: 1; } 100% { opacity: 0; transform: translateX(var(--dx)) scale(1.5); } }
+/* A line of text still to come (HomeBriefing's Loading). */
+.ad-skel { display: block; height: 11px; border-radius: 6px; background: rgba(255,255,255,0.07); position: relative; overflow: hidden; }
+.ad-skel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.16), transparent); transform: translateX(-100%); animation: ad-sheen 1.3s ease-in-out infinite; }
+@keyframes ad-sheen { to { transform: translateX(100%); } }
 @keyframes ad-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
