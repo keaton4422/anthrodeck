@@ -75,9 +75,9 @@ describe('the controller script in the page', () => {
 });
 
 describe('the page\'s place and sign-in', () => {
-  it('fills the space it\'s given, zoomed to an 800px layout', async () => {
+  it('fills the space it\'s given, zoomed to a 914px layout', async () => {
     const { column } = await import('../claudePage');
-    expect(column({ x: 0, y: 110, width: 1280, height: 690 })).toEqual({ bounds: { x: 0, y: 110, width: 1280, height: 690 }, zoom: 1.6 });
+    expect(column({ x: 0, y: 110, width: 1280, height: 690 })).toEqual({ bounds: { x: 0, y: 110, width: 1280, height: 690 }, zoom: 1280 / 914 });
     expect(column({ x: 0, y: 0, width: 500, height: 400 })).toEqual({ bounds: { x: 0, y: 0, width: 500, height: 400 }, zoom: 1 });
   });
 

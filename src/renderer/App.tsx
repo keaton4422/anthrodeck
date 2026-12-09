@@ -34,7 +34,7 @@ import { useSeason } from './hooks/useSeason';
 import { DRIVE_MODE_LABELS, nextDriveMode, normalizeModel } from '../main/engine/config';
 import { useVoice } from './hooks/useVoice';
 import { useLive } from './hooks/useLive';
-import { nearby, tabBy, tabsFor } from './lib/tabs';
+import { active, nearby, tabBy, tabsFor } from './lib/tabs';
 import { ClaudePage, KeyboardGone, type PageFor } from './components/ClaudePage';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useLocalVoice } from './hooks/useLocalVoice';
@@ -331,7 +331,10 @@ export default function App() {
 
   const { isListening, transcript, isSupported, startListening, stopListening } =
     useVoice(handleVoiceResult);
-  const localDict = useLocalVoice(handleVoiceResult, voiceProblem);
+  // The sessions' names, so they're spelled right when the pilot says them: the open one last, where it counts most.
+  const spoken = useRef<() => string[]>(() => []);
+  spoken.current = () => [...new Set([...active(roster.sessions).slice(0, 8).map((s) => s.name), ...tabs.map((s) => s.name), rcOpen?.name ?? ''])].filter(Boolean);
+  const localDict = useLocalVoice(handleVoiceResult, voiceProblem, () => spoken.current(), (h) => { if (pageOpen.current || !h) window.electronAPI.claudeHearing(h); });
 
   // The dictation backend: on-device whisper whenever it's ready (the Linux build ships it), else
   // the system's speech recognition where there is one (never inside Electron, see useVoice).

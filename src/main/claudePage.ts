@@ -46,7 +46,7 @@ export function pastSignIn(url: string): boolean {
 // The page across the whole space it's given, zoomed so claude.ai lays it out as on an 800px
 // screen: text large enough for a handheld. At that width claude.ai brings its sidebar and session
 // panel; TIDY_JS closes them (claude.ai remembers that).
-const WIDE = 800;
+const WIDE = 914;   // 1.4 times claude.ai's own size on the Deck: 21 px text, three or four more lines of it than at 800
 export function column(space: Rectangle): { bounds: Rectangle; zoom: number } {
   return { bounds: { ...space }, zoom: Math.max(1, space.width / WIDE) };
 }
@@ -528,6 +528,30 @@ function watchPad(wc: WebContents, onPress: (p: PadPress) => void): void {
     if (p) onPress(p);
   });
 }
+export interface Hearing { state: 'listening' | 'writing'; level: number; words: string }
+// Draws it, or takes it away. Text only ever goes in as text.
+export const hearingJs = (h: Hearing | null) => `((h) => {
+  let d = document.getElementById('ad-hearing');
+  if (!h) { if (d) d.remove(); return; }
+  if (!d) {
+    d = document.createElement('div'); d.id = 'ad-hearing';
+    d.style.cssText = 'position:fixed;left:12px;right:12px;z-index:9999;pointer-events:none;display:flex;align-items:center;gap:12px;min-height:40px;box-sizing:border-box;padding:8px 14px;border-radius:12px;background:#16211b;border:1.5px solid #6FDC9F;color:#ECECEC;font-size:15px;line-height:20px;box-shadow:0 6px 24px rgba(0,0,0,0.5)';
+    const bars = document.createElement('span'); bars.style.cssText = 'display:flex;align-items:center;gap:3px;height:24px;flex-shrink:0';
+    for (let i = 0; i < 5; i++) { const b = document.createElement('i'); b.style.cssText = 'width:4px;height:24px;border-radius:2px;background:#6FDC9F;transform:scaleY(0.15);transition:transform 0.12s'; bars.append(b); }
+    const name = document.createElement('b'), words = document.createElement('span');
+    name.style.cssText = 'flex-shrink:0;font-weight:600'; words.style.cssText = 'min-width:0;max-height:60px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;color:#B9C9C0';
+    d.append(bars, name, words); document.body.append(d);
+  }
+  const on = h.state === 'listening', tone = on ? '#6FDC9F' : '#74A9E6';
+  const box = document.querySelector('.epitaxy-prompt');
+  d.style.bottom = (box ? Math.max(0, innerHeight - box.getBoundingClientRect().top) : 60) + 8 + 'px';
+  d.style.borderColor = tone; d.style.background = on ? '#16211b' : '#161d27';
+  [...d.children[0].children].forEach((b, i) => { b.style.background = tone; b.style.transform = 'scaleY(' + (on ? Math.max(0.15, Math.min(1, h.level * [0.6, 0.85, 1, 0.8, 0.55][i])) : 0.3) + ')'; });
+  d.children[1].textContent = on ? 'Listening' : 'Writing It Down';
+  d.children[2].textContent = h.words || (on ? 'Let go of L2 when you\\'re done.' : '');
+})(${JSON.stringify(h).replace(/</g, '\\u003c')})`;
+// Dictated words after what's in the box already: with a space between.
+export const spaced = (before: string, text: string) => (/\S$/.test(before.replace(/\n$/, '')) ? ` ${text}` : text);
 const PAD_WORLD = 1077;
 const ARROWS: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 // The session links already in a page, without opening its sidebar.
@@ -975,9 +999,16 @@ export class ClaudePage {
   async insert(text: string): Promise<boolean> {
     const wc = this.view?.webContents;
     if (!wc || wc.isDestroyed() || !(await this.focusBox())) return false;
-    await wc.executeJavaScript(`(() => { const s = getSelection(); const b = document.activeElement; if (s && b) { s.selectAllChildren(b); s.collapseToEnd(); } })()`).catch(() => {});
-    wc.insertText(text);
+    const before: unknown = await wc.executeJavaScript(`(() => { const s = getSelection(); const b = document.activeElement; if (!b) return ''; if (b.value !== undefined) b.selectionStart = b.selectionEnd = b.value.length; else if (s) { s.selectAllChildren(b); s.collapseToEnd(); } return b.value ?? b.innerText ?? ''; })()`).catch(() => '');
+    wc.insertText(spaced(typeof before === 'string' ? before : '', text));
     return true;
+  }
+
+  // Hearing the pilot: a strip over the page's box, with how loud they are and the words so far. The
+  // box under it stays theirs to type in. null: done.
+  hearing(h: Hearing | null): void {
+    const wc = this.view?.webContents;
+    if (wc && !wc.isDestroyed()) void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: hearingJs(h) }]).catch(() => {});
   }
 
   // Steam's keyboard up (or down): the page above it, its box scrolled into sight.

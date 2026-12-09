@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('claude:talk', h);
     return () => { ipcRenderer.removeListener('claude:talk', h); };
   },
+  claudeHearing: (h: { state: 'listening' | 'writing'; level: number; words: string } | null) => ipcRenderer.send('claude:hearing', h),
   onClaudeTab: (cb: (by: number) => void) => {
     const h = (_: unknown, by: number) => cb(by);
     ipcRenderer.on('claude:tab', h);
@@ -290,7 +291,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Local voice (whisper) ─────────────────────────────────────────────────
   voiceLocalStatus: () => ipcRenderer.invoke('voice:local-status'),
   voiceDownloadModel: () => ipcRenderer.invoke('voice:download-model'),
-  voiceTranscribe: (wav: ArrayBuffer) => ipcRenderer.invoke('voice:transcribe', wav),
+  voiceTranscribe: (wav: ArrayBuffer, names?: string[], draft?: boolean) => ipcRenderer.invoke('voice:transcribe', wav, names, draft),
 
   // ── API key pairing ───────────────────────────────────────────────────────
   pairStart: () => ipcRenderer.invoke('pair:start'),

@@ -233,6 +233,7 @@ declare global {
       claudeInsert: (text: string) => Promise<boolean>;            // dictated words into the page's box
       onClaudeTalk: (cb: (on: boolean) => void) => () => void;     // L2 held / let go on the page
       claudeBottom: () => void;
+      claudeHearing: (h: { state: 'listening' | 'writing'; level: number; words: string } | null) => void;
       onClaudeTab: (cb: (by: number) => void) => () => void;
       onClaudeStage: (cb: (stage: number) => void) => () => void;
       onClaudeTyping: (cb: (on: boolean) => void) => () => void;
@@ -276,7 +277,7 @@ declare global {
       // Local voice (whisper)
       voiceLocalStatus: () => Promise<LocalVoiceStatus>;
       voiceDownloadModel: () => Promise<{ ok: boolean; message: string }>;
-      voiceTranscribe: (wav: ArrayBuffer) => Promise<string | null>;
+      voiceTranscribe: (wav: ArrayBuffer, names?: string[], draft?: boolean) => Promise<string | null>;
       // Flashcards
       flashcardsGet: () => Promise<Flashcard[]>;
       flashcardGenerate: () => Promise<Flashcard | null>;

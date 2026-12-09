@@ -42,6 +42,17 @@ export const SKIN_CSS = `
   ${S} [data-composer-placeholder]::before { content: 'Hold L2 to Talk, or Press X to Type'; font-size: 15px; line-height: 20px; color: #7d7872; }
   ${S} [data-testid="epitaxy-cds-model-selector"], ${S} [data-testid="epitaxy-cds-model-selector"] ~ *, ${S} .epitaxy-prompt [class*="auto-cols"] { opacity: 0.72; }
 
+  /* More of the conversation: the row under the box (model, permissions, usage) goes inside it, at its right
+     end, while the box is empty; with words in it, they have the box to themselves. */
+  ${S} .epitaxy-prompt > div { position: relative; }
+  ${S} .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) {
+    position: absolute !important; z-index: 2; right: 8px; bottom: 10px; margin: 0 !important; padding: 0 !important; width: 330px !important; background: transparent !important;
+  }
+  ${S} .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) div { margin-block: 0 !important; }
+  ${S} .epitaxy-prompt:has([data-testid="code-prompt-stop"]) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { right: 76px; }
+  ${S} .epitaxy-prompt:not(:has([data-composer-placeholder])) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { visibility: hidden; }
+  ${S} .tiles-shell { padding-bottom: 2px !important; }
+
   ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }
   /* Question cards: across the page, short enough to see the question with its options, and without the keyboard's shortcuts. */
   ${S} .epitaxy-question-card { max-width: none !important; }
