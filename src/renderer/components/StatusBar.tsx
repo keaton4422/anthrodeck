@@ -144,7 +144,7 @@ function Count({ n, tone }: { n: number; tone: string }) {
 
 // In the bar because it's the one place always in sight: a session's claude.ai page covers the rest.
 function BarAlert({ why, note, onOpen }: { why: string; note?: boolean; onOpen: () => void }) {
-  const tone = note ? '#8A8A8A' : / needs you$/.test(why) ? STATUS.needs : STATUS.turn;
+  const tone = note ? '#8A8A8A' : / needs you$/.test(why) ? STATUS.needs : / lost its connection$/.test(why) ? '#ECECEC' : STATUS.turn;
   return (
     <button onClick={onOpen} style={{
       position: 'absolute', inset: '5px 0', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', minWidth: 0,

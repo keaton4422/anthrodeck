@@ -58,6 +58,12 @@ export const SKIN_CSS = `
   ${S} .tiles-shell { padding-bottom: 2px !important; }
 
   ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }
+  /* claude.ai says "archived" also when Remote Control stopped on the session's computer, where it may be waiting. */
+  ${S}[data-ad-ended] [data-composer-stand-in] span[aria-atomic="true"] { font-size: 0 !important; }
+  ${S}[data-ad-ended] [data-composer-stand-in] span[aria-atomic="true"]::before {
+    content: 'Not connected. Remote Control stopped on this session\\2019s computer, or it was archived. It may still be waiting for you there. Turn Remote Control back on there to carry on here.';
+    font-size: 15px; line-height: 21px;
+  }
   /* Question cards: across the page, short enough to see the question with its options, and without the keyboard's shortcuts. */
   ${S} .epitaxy-question-card { max-width: none !important; }
   ${S} .epitaxy-question-card [data-question-answer] { padding-block: 7px !important; }
@@ -73,6 +79,8 @@ export const SKIN_JS = `(() => {
   window.__adSkin = true;
   const dress = () => {
     document.documentElement.classList.toggle('ad-skin', /\\/code\\/session_/.test(location.pathname));
+    const ended = document.querySelector('[data-composer-stand-in] span[aria-atomic="true"]');
+    document.documentElement.toggleAttribute('data-ad-ended', !!ended && /^this session is archived/i.test(ended.textContent.trim()));
     const p = document.querySelector('[data-composer-placeholder]'), says = p ? p.textContent.trim() : '';
     document.documentElement.toggleAttribute('data-ad-own', !!says && !/^type \\/|ctrl|⌘|to queue|for commands/i.test(says));
   };

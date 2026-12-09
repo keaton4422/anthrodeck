@@ -33,7 +33,7 @@ const NOTES: Record<PingKind, { notes: [number, number][]; gain: number }> = {
 };
 
 export function pingKind(why: string): PingKind {
-  return / needs you$/.test(why) ? 'ask' : 'done';
+  return / (?:needs you|lost its connection)$/.test(why) ? 'ask' : 'done';
 }
 
 // The same news can come twice (the AnthroDeck plugin and Remote Control's list both tell it), and

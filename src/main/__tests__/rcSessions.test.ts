@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { believable, rcNews, stillDone, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
+import { believable, rcDropped, rcNews, stillDone, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
 
 const LISTING = `Peer sessions (6):
   LED Window camera loader [609e05]  ·  interactive  ·  idle  ·  Claude Desktop session  ·  started 4d ago
@@ -8,6 +8,25 @@ const LISTING = `Peer sessions (6):
   Maintenance workbook linking [558840]  ·  Remote Control  ·  running
   Spider-Man VR mod setup [8b0b35]  ·  Remote Control  ·  offline
   LED-window project review [5a84c6]  ·  cloud  ·  idle`;
+
+describe('a session that drops out', () => {
+  const s = (ref: string, status: 'needs' | 'busy' | 'idle' | 'offline', name = ref) => ({ ref, name, status });
+  it('is told once, after two listings without it, if it was working or waiting', () => {
+    const w = new Map();
+    expect(rcDropped(w, [s('a', 'busy'), s('b', 'needs'), s('c', 'idle'), s('d', 'idle')])).toEqual([]);
+    expect(rcDropped(w, [s('d', 'idle')])).toEqual([]);
+    expect(rcDropped(w, [s('d', 'idle'), s('b', 'offline')]).map((n) => n.why)).toEqual(['a lost its connection', 'b lost its connection']);
+    expect(rcDropped(w, [s('d', 'idle')])).toEqual([]);
+  });
+  it('isn\'t when it comes back, under a new id too, or when the Deck itself is cut off', () => {
+    const w = new Map();
+    rcDropped(w, [s('a', 'busy', 'Wheel'), s('d', 'idle')]);
+    rcDropped(w, [s('d', 'idle')]);
+    expect(rcDropped(w, [])).toEqual([]);
+    expect(rcDropped(w, [s('z', 'idle', 'Wheel'), s('d', 'idle')])).toEqual([]);
+    expect(rcDropped(w, [s('d', 'idle')])).toEqual([]);
+  });
+});
 
 describe('Remote Control sessions on any computer', () => {
   it('lists the Remote Control ones, working first, without AnthroDeck\'s own link or cloud sessions', () => {

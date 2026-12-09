@@ -45,6 +45,25 @@ export function rcNews(before: RcSession[] | null, now: RcSession[]): RcNews[] {
   ];
 }
 
+// Sessions that were working, or waiting on the pilot, and then went from the listing: Remote Control
+// stopped on their computer, where they may well be waiting still. Told after two listings without one,
+// as one can miss it, and not if it's back under a new id (the same name). `watch` is kept between calls.
+export type Watched = Map<string, { name: string; missed: number }>;
+export function rcDropped(watch: Watched, now: RcSession[]): RcNews[] {
+  if (!reachable(now)) return [];      // nobody there: the Deck's own link, not theirs
+  const news: RcNews[] = [];
+  const here = new Map(now.filter((s) => s.status !== 'offline').map((s) => [s.ref, s]));
+  const names = new Set([...here.values()].map((s) => s.name));
+  for (const [ref, w] of watch) {
+    if (here.has(ref) || names.has(w.name)) { watch.delete(ref); continue; }
+    if (++w.missed < 2) continue;
+    watch.delete(ref);
+    news.push({ ref, why: `${w.name} lost its connection` });
+  }
+  for (const s of here.values()) if (s.status === 'busy' || s.status === 'needs') watch.set(s.ref, { name: s.name, missed: 0 });
+  return news;
+}
+
 // The sessions that finished and haven't been opened since: `done`, after another listing.
 export function stillDone(done: Set<string>, before: RcSession[] | null, now: RcSession[]): Set<string> {
   const was = new Map((before ?? []).map((s) => [s.ref, s.status]));

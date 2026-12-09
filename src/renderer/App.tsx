@@ -464,7 +464,7 @@ export default function App() {
     setAlerts((q) => q.slice(1));
     if (alert?.note) return;
     setShowSettings(false); setCockpitOpen(false); setLiveOpen(null);
-    if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished)$/, ''), status: 'idle' });
+    if (alert?.ref) setRcOpen({ ref: alert.ref, name: alert.why.replace(/ (needs you|finished|lost its connection)$/, ''), status: 'idle' });
     else { setRcOpen(null); setShowHome(true); }
   }, [alert]);
 
