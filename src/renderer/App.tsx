@@ -129,7 +129,15 @@ export default function App() {
     const t = window.setTimeout(() => window.electronAPI.claudePrewarm(ahead.split(' ')), 1500);
     return () => window.clearTimeout(t);
   }, [ahead]);
-  const flipTab = useCallback((by: number) => setRcOpen((open) => (open?.ref ? tabBy(tabs, open.ref, by) : null) ?? open), [tabs]);
+  // One press, one session along: the page and this window can both report the same press as the pad passes
+  // between them, so a second one straight after doesn't count.
+  const flippedAt = useRef(0);
+  const flipTab = useCallback((by: number) => {
+    const now = performance.now();
+    if (now - flippedAt.current < 350) return;
+    flippedAt.current = now;
+    setRcOpen((open) => (open?.ref ? tabBy(tabs, open.ref, by) : null) ?? open);
+  }, [tabs]);
   useEffect(() => window.electronAPI.onClaudeTab(flipTab), [flipTab]);
   // B or Escape in the page itself, or signed in, comes back the same way B here does.
   useEffect(() => window.electronAPI.onClaudeClosed(closeRc), [closeRc]);

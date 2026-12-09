@@ -275,7 +275,7 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', hint = '';
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', path = location.pathname, hint = '';
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
@@ -499,10 +499,13 @@ export const PAD_JS = `(() => {
       const deny = approval();
       if (deny && deny !== denied) light(deny);
       denied = deny || null;
-      if (lit && !lit.isConnected) light(null);
+      // claude.ai drew the answers again (the ring's button is gone), or this page went to another session:
+      // offer them again. Before, a ring lost that way never came back, and A then did nothing useful.
+      if (location.pathname !== path) { path = location.pathname; offered = ''; }
+      if (lit && !lit.isConnected) { if (lit.matches(CHIP)) offered = ''; light(null); }
       offer(t);
     }
-    if (has && !had) autoAt = t;   // just come to this page: the same goes for a ring that was waiting
+    if (has && !had) { autoAt = t; if (!(lit && lit.isConnected)) offered = ''; }   // just come (back) to this page: the same wait, and the answers offered afresh
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [4, 'L1'], [5, 'R1'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
