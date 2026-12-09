@@ -56,9 +56,37 @@ export function minutes(ms: number): string {
   return m < 1 ? 'under a minute' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+// Recent: a session seen working or waiting, or opened by the pilot, in the last half day. It's parked but
+// warm, one to pick back up, as against one nobody has touched in days. Kept through restarts.
+export const RECENT_MS = 12 * 60 * 60_000;
+const RECENT_KEY = 'anthrodeck.recent';
+export type Touched = Record<string, number>;
+// The log with one more touch, and without what's too old to count.
+export function touchIn(log: Touched, ref: string, now: number): Touched {
+  const out: Touched = { [ref]: now };
+  for (const [r, at] of Object.entries(log)) if (r !== ref && now - at <= RECENT_MS) out[r] = at;
+  return out;
+}
+export const recentIn = (log: Touched, ref: string, now: number): number | null => (log[ref] !== undefined && now - log[ref] <= RECENT_MS ? log[ref] : null);
+// "now", "12m", "3h": short enough for a chip.
+export const ago = (ms: number): string => { const m = Math.round(ms / 60_000); return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`; };
+
+let touched: Touched | null = null;
+const log = (): Touched => {
+  if (!touched) { try { touched = JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(RECENT_KEY)) || '{}') as Touched; } catch { touched = {}; } }
+  return touched;
+};
+export function touch(ref: string, now = Date.now()): void {
+  if (!ref || now - (log()[ref] ?? 0) < 30_000) return;
+  touched = touchIn(log(), ref, now);
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(RECENT_KEY, JSON.stringify(touched)); } catch { /* full, or none: kept for this run */ }
+}
+export const recentAt = (ref: string, now = Date.now()): number | null => recentIn(log(), ref, now);
+
 // The tracks, kept between visits to Home.
 const tracks = new Map<string, Track>();
 export function observe(sessions: { ref: string; status: string; said?: string | null }[], now = Date.now()): void {
+  for (const s of sessions) if (s.status === 'busy' || s.status === 'needs') touch(s.ref, now);
   for (const s of sessions) tracks.set(s.ref, record(tracks.get(s.ref) ?? emptyTrack(), s.status === 'busy', s.said, now));
 }
 export function trackOf(ref: string): Track | undefined {

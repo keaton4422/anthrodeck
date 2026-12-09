@@ -5,6 +5,7 @@ import { BarHint } from './StatusBar';
 import { C, STATUS } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 import { theirTurn } from '../lib/tabs';
+import { touch } from '../lib/activity';
 import { Glyph } from './Glyph';
 import { TermLoader } from './TermLoader';
 
@@ -39,6 +40,7 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
 
   const flipped = useRef(false);     // came from the session beside it: the loader's quicker version
   useEffect(() => {
+    if (session.ref) touch(session.ref);   // opened: one to pick back up later (lib/activity)
     setStage(0);
     const el = spot.current;
     if (!el) return;

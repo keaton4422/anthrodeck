@@ -16,7 +16,7 @@ export const C = {
 // How a session is doing, everywhere it shows: green is the pilot's go (brighter when Claude asked
 // something), blue is Claude at work, purple is work it left running in the background, grey is parked. No red, orange or yellow: a session waiting isn't
 // a warning. Those are for what's gone wrong.
-export const STATUS = { needs: '#6FDC9F', turn: '#52A77C', working: '#74A9E6', idle: '#7A7772', background: '#B79CF2' };   // background (purple): its turn is over, but something it started is still running
+export const STATUS = { needs: '#6FDC9F', turn: '#52A77C', working: '#74A9E6', idle: '#7A7772', background: '#B79CF2', recent: '#8FB8B0' };   // background (purple): its turn is over, but something it started is still running
 
 export const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 

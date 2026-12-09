@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionLook } from '../types';
 import { C, STATUS } from '../lib/ui';
-import { lastBusyAt, minutes, spark, type Track } from '../lib/activity';
+import { lastBusyAt, minutes, spark, type Track, ago } from '../lib/activity';
 import { activeCols, IDLE_COLS } from '../lib/briefing';
 
 // Home's other look: the cockpit of what's being built. On the left every session that's active (asking,
@@ -12,7 +12,7 @@ import { activeCols, IDLE_COLS } from '../lib/briefing';
 // it is made up: where nothing is known yet, it says so.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
-export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null; there?: boolean; background?: boolean }
+export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null; there?: boolean; background?: boolean; recentAt?: number | null }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const TONE: Record<Op, string> = { ...STATUS, here: STATUS.turn };
@@ -33,6 +33,7 @@ export function HomeBriefing({ objectives, active, sel, onPick, calm }: Props) {
   useTick(1000);
   if (!focus) return <Panel title="Sessions"><div style={{ padding: 18, color: C.dim, fontSize: 17, lineHeight: 1.5 }}>{calm}</div></Panel>;
   const idle = objectives.slice(active);
+  const warm = idle.filter((o) => o.recentAt).length;
   // One row of tiles is as tall as it needs to be, and the list takes the rest; more rows, the other way round.
   const few = active <= activeCols(active) && idle.length > 0;
   return (
@@ -51,7 +52,7 @@ export function HomeBriefing({ objectives, active, sel, onPick, calm }: Props) {
             )}
         </Panel>
         {idle.length > 0 && (
-          <Panel title="Standing By" right={String(idle.length)} grow={few} height={few ? undefined : idle.length > IDLE_COLS ? 142 : 94}>
+          <Panel title="Standing By" right={warm ? `${warm} Recent · ${idle.length - warm} Parked` : String(idle.length)} grow={few} height={few ? undefined : idle.length > IDLE_COLS ? 142 : 94}>
             <div style={{ overflowY: 'auto', padding: 8, display: 'grid', gridTemplateColumns: `repeat(${IDLE_COLS}, minmax(0, 1fr))`, gap: 6, alignContent: 'start' }}>
               {idle.map((o, i) => <Parked key={o.key} o={o} focused={sel === active + i} onClick={() => onPick(active + i)} />)}
             </div>
@@ -101,7 +102,7 @@ function headline(o: Objective): string {
 
 function when(o: Objective): string {
   if (o.op === 'working') return o.track?.busySince ? minutes(Date.now() - o.track.busySince) : '';
-  const at = o.track && lastBusyAt(o.track);
+  const at = (o.track && lastBusyAt(o.track)) || o.recentAt;
   return at ? `${minutes(Date.now() - at)} ago` : '';
 }
 
@@ -117,7 +118,7 @@ function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; 
     }}>
       <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: tone, transition: 'background 0.5s', animation: o.op === 'needs' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }} />
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: tone }}>
-        {o.there ? 'On Your Computer' : o.background ? 'In Background' : WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
+        {o.there ? 'On Your Computer' : o.background ? 'In Background' : o.op === 'idle' && o.recentAt ? 'Recent' : WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
         {p && <span style={{ marginLeft: 'auto', color: C.text }}>{p.done} of {p.of}</span>}
       </span>
       <span style={{ fontSize: roomy ? 20 : 17, fontWeight: 700, lineHeight: 1.22, flexShrink: 0, display: '-webkit-box', WebkitLineClamp: roomy ? 2 : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{o.name}</span>
@@ -133,9 +134,14 @@ function Parked({ o, focused, onClick }: { o: Objective; focused: boolean; onCli
   return (
     <button ref={el} data-glide={o.key} onClick={onClick} style={{
       display: 'flex', alignItems: 'center', height: 36, padding: '0 12px', font: 'inherit', fontSize: 14.5, cursor: 'pointer', borderRadius: 7, textAlign: 'left',
-      color: focused ? C.text : '#9C9992', background: focused ? C.clayBg : 'rgba(255,255,255,0.025)', border: '1px solid transparent',
+      color: focused || o.recentAt ? C.text : '#7d7a74', gap: 8, background: focused ? C.clayBg : 'rgba(255,255,255,0.025)', border: '1px solid transparent',
       outline: focused ? `2px solid ${C.clay}` : '2px solid transparent', outlineOffset: -1, transition: 'outline-color 0.15s, background 0.15s, color 0.15s',
-    }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span></button>
+    }}>
+      {/* Recent ones are marked and say how long ago; the rest sit back. */}
+      {o.recentAt && <span style={{ width: 7, height: 7, borderRadius: 4, background: STATUS.recent, flexShrink: 0 }} />}
+      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
+      {o.recentAt && <span style={{ fontSize: 12.5, color: STATUS.recent, flexShrink: 0 }}>{ago(Date.now() - o.recentAt)}</span>}
+    </button>
   );
 }
 
@@ -168,7 +174,7 @@ function Hour({ track, tone, height }: { track?: Track; tone: string; height: nu
 function Readout({ o }: { o: Objective }) {
   const tone = o.background ? STATUS.background : TONE[o.op], l = o.look, p = progress(o), t = when(o);
   const state = o.op === 'needs' ? 'Waiting for your answer' : o.op === 'working' ? (t ? `Working for ${t}` : 'Working now')
-    : o.op === 'turn' ? (t ? `Finished ${t}` : 'Finished') : o.op === 'here' ? 'Open on this Deck' : t ? `Last worked ${t}` : 'Standing by';
+    : o.op === 'turn' ? (t ? `Finished ${t}` : 'Finished') : o.op === 'here' ? 'Open on this Deck' : t ? `Last active ${t}` : 'Standing by';
   const text = l?.recap || l?.said || o.line || '';
   const quiet = !l && o.key.startsWith('rc-');
   const turns = o.track?.turns.length ?? 0;
