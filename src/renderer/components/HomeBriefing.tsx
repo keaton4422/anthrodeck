@@ -12,7 +12,7 @@ import { activeCols, IDLE_COLS } from '../lib/briefing';
 // it is made up: where nothing is known yet, it says so.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
-export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null; there?: boolean }
+export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null; there?: boolean; background?: boolean }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const TONE: Record<Op, string> = { ...STATUS, here: STATUS.turn };
@@ -107,7 +107,7 @@ function when(o: Objective): string {
 
 function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; roomy: boolean; onClick: () => void }) {
   const el = useFocusScroll(focused);
-  const tone = TONE[o.op], p = progress(o);
+  const tone = o.background ? STATUS.background : TONE[o.op], p = progress(o);
   return (
     <button ref={el} data-glide={o.key} onClick={onClick} style={{
       position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6, minHeight: 0, padding: '12px 16px 14px 20px',
@@ -117,7 +117,7 @@ function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; 
     }}>
       <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: tone, transition: 'background 0.5s', animation: o.op === 'needs' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }} />
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: tone }}>
-        {o.there ? 'On Your Computer' : WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
+        {o.there ? 'On Your Computer' : o.background ? 'In Background' : WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
         {p && <span style={{ marginLeft: 'auto', color: C.text }}>{p.done} of {p.of}</span>}
       </span>
       <span style={{ fontSize: roomy ? 20 : 17, fontWeight: 700, lineHeight: 1.22, flexShrink: 0, display: '-webkit-box', WebkitLineClamp: roomy ? 2 : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{o.name}</span>
@@ -166,7 +166,7 @@ function Hour({ track, tone, height }: { track?: Track; tone: string; height: nu
 
 // How the focused session is going.
 function Readout({ o }: { o: Objective }) {
-  const tone = TONE[o.op], l = o.look, p = progress(o), t = when(o);
+  const tone = o.background ? STATUS.background : TONE[o.op], l = o.look, p = progress(o), t = when(o);
   const state = o.op === 'needs' ? 'Waiting for your answer' : o.op === 'working' ? (t ? `Working for ${t}` : 'Working now')
     : o.op === 'turn' ? (t ? `Finished ${t}` : 'Finished') : o.op === 'here' ? 'Open on this Deck' : t ? `Last worked ${t}` : 'Standing by';
   const text = l?.recap || l?.said || o.line || '';

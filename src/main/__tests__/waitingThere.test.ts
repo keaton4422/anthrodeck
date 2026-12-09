@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { asksThere } from '../sessionLook';
-import { rcNews, withThere, type RcSession } from '../rcSessions';
+import { asksThere, runsInBackground } from '../sessionLook';
+import { rcNews, withBackground, withThere, type RcSession } from '../rcSessions';
 import { pingKind } from '../pings';
+
+describe('a session with something still running in the background', () => {
+  it('is told by its page', () => {
+    expect(runsInBackground('1 background command running')).toBe(true);
+    expect(runsInBackground('Done.\n3 background tasks running')).toBe(true);
+    expect(runsInBackground('I left a background command running earlier')).toBe(false);
+    expect(runsInBackground('')).toBe(false);
+  });
+  it('is still at work, not finished, and is told as finished only once that is done too', () => {
+    const idle: RcSession[] = [{ ref: 'a', name: 'A', status: 'idle' }, { ref: 'b', name: 'B', status: 'busy' }];
+    const now = withBackground(idle, new Set(['a', 'b']));
+    expect(now.map((s) => [s.status, !!s.background])).toEqual([['busy', true], ['busy', false]]);
+    expect(rcNews([{ ref: 'a', name: 'A', status: 'busy' }], now)).toEqual([]);
+    expect(rcNews(now, idle).map((n) => n.why)).toEqual(['A finished']);
+  });
+});
 
 describe('a session waiting on its own computer', () => {
   it('is told by the step it\'s on', () => {

@@ -357,7 +357,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null, there: r.there }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null, there: r.there, background: r.background }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -396,8 +396,8 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               const asks = item.session.status === 'needs';
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
-                  <Kicker color={asks ? STATUS.needs : busy ? STATUS.working : theirTurn(item.session) ? STATUS.turn : C.faint} pulse={busy || asks}>
-                    {asks ? (item.session.there ? 'Needs You on Your Computer' : 'Needs You') : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
+                  <Kicker color={asks ? STATUS.needs : busy ? (item.session.background ? STATUS.background : STATUS.working) : theirTurn(item.session) ? STATUS.turn : C.faint} pulse={busy || asks}>
+                    {asks ? (item.session.there ? 'Needs You on Your Computer' : 'Needs You') : busy ? (item.session.background ? 'Running in Background' : 'Working') : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
                       const at = t && (busy ? t.busySince : lastBusyAt(t));

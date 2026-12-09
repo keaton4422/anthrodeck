@@ -100,7 +100,7 @@ function Tabs({ tabs, open, onTab }: { tabs: RcSession[]; open: string; onTab: (
       <span style={{ display: 'flex', alignItems: 'center', opacity: many ? 1 : 0.3 }}><Glyph b="L1" /></span>
       {tabs.slice(from, from + 5).map((t) => {
         const on = t.ref === open;
-        const tone = t.status === 'needs' ? STATUS.needs : t.status === 'busy' ? STATUS.working : theirTurn(t) ? STATUS.turn : '#5a554f';
+        const tone = t.status === 'needs' ? STATUS.needs : t.status === 'busy' ? (t.background ? STATUS.background : STATUS.working) : theirTurn(t) ? STATUS.turn : '#5a554f';
         return (
           <button key={t.ref} onClick={() => { if (!on) onTab(t); }} tabIndex={-1} style={{
             flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 10px', border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer',

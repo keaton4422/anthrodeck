@@ -10,7 +10,7 @@
 import { BrowserWindow, WebContentsView, session, type Rectangle, type WebContents } from 'electron';
 import { runLogin, type Login } from './claudeLogin';
 import { SKIN_CSS, SKIN_JS } from './pageSkin';
-import { asksThere, parseLook, type RawLook, type SessionLook } from './sessionLook';
+import { asksThere, runsInBackground, parseLook, type RawLook, type SessionLook } from './sessionLook';
 
 export const CLAUDE_CODE_URL = 'https://claude.ai/code';
 export const SIGN_IN_URL = 'https://claude.ai/login';
@@ -946,6 +946,20 @@ export class ClaudePage {
   }
 
   // How each session whose page is loaded (current or kept) is going right now.
+  // The sessions, of the pages loaded, whose turn is over with something still running. The page says so itself.
+  async inBackground(): Promise<string[]> {
+    const pages: [string, WebContentsView][] = [...this.parked.entries()];
+    if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);
+    const out: string[] = [];
+    await Promise.all(pages.map(async ([ref, v]) => {
+      const wc = v.webContents;
+      if (wc.isDestroyed() || !this.settled.has(wc)) return;
+      const text: unknown = await wc.executeJavaScript(`(document.querySelector('[data-testid="transcript-after-rows"]')?.innerText || '').slice(-600)`).catch(() => '');
+      if (typeof text === 'string' && runsInBackground(text)) out.push(ref);
+    }));
+    return out;
+  }
+
   // The sessions, of the pages loaded, that are waiting on the computer they run on (asksThere). The page says so itself.
   private steps = new Map<string, { step: string; since: number }>();
   async waitingThere(): Promise<string[]> {

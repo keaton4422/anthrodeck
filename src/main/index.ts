@@ -294,8 +294,12 @@ ipcMain.on('claude:prewarm', (_, refs: unknown) => {
   void page()?.prewarm(want);
 });
 // Sessions waiting on their own computer, seen on their pages: Remote Control's list only has them as working.
-let there = '';
+let there = '', background = '';
 setInterval(() => {
+  void claudePage?.inBackground().then((refs) => {
+    const now = [...refs].sort().join(' ');
+    if (now !== background) { background = now; liveEvents.emit('background', refs); }
+  }).catch(() => {});
   void claudePage?.waitingThere().then((refs) => {
     const now = [...refs].sort().join(' ');
     if (now !== there) { there = now; liveEvents.emit('there', refs); }

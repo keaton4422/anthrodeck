@@ -24,6 +24,10 @@ export function asksThere(step: string, forMs: number): boolean {
   return ASKS_THERE.test(step) ? forMs >= ASKS_AFTER_MS : SCREEN.test(step) && forMs >= STUCK_AFTER_MS;
 }
 
+// Whether a page's line under the conversation says something the session started is still running
+// ("1 background command running").
+export const runsInBackground = (text: string): boolean => /\b\d+ background (commands?|tasks?|agents?|shells?|jobs?|process(es)?) (is |are )?(still )?running\b/i.test(text);
+
 export interface RawLook { doing: string; asked: string; said: string[]; tail: string; chips: string[] }
 
 const STATE: Record<string, LookStep['state']> = { 'in progress': 'now', 'not done': 'todo', pending: 'todo', done: 'done', completed: 'done', complete: 'done' };

@@ -10,6 +10,7 @@ export interface RcSession {
   ref: string;            // Remote Control's short id, "fa1763"
   name: string;
   status: 'needs' | 'busy' | 'idle' | 'offline';   // needs: stopped on an approval or a question
+  background?: boolean;   // its turn is over but something it started is still running: not finished yet
   there?: boolean;        // needs the pilot on the computer it runs on: the Deck can't answer it
   done?: boolean;         // finished since the pilot last opened it
   said?: string | null;   // its last reply, when the AnthroDeck plugin on its computer sent one
@@ -32,6 +33,12 @@ export function parseRcSessions(listing: string): RcSession[] {
   // Waiting on the pilot first, then working, then idle, offline last; the listing's own order (most recent) within each.
   const rank = { needs: 0, busy: 1, idle: 2, offline: 3 } as const;
   return out.map((s, i) => [s, i] as const).sort((a, b) => rank[a[0].status] - rank[b[0].status] || a[1] - b[1]).map(([s]) => s);
+}
+
+// The listing, with the sessions whose turn is over but that left something running (seen on their pages)
+// as still at work: they haven't finished, and aren't told as finished until that's done too.
+export function withBackground(list: RcSession[], running: ReadonlySet<string>): RcSession[] {
+  return list.map((s) => (s.status === 'idle' && running.has(s.ref) ? { ...s, status: 'busy' as const, background: true } : s));
 }
 
 // The listing, with the sessions seen to be waiting on their own computer as needing the pilot.
