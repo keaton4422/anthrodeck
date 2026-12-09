@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RcSession } from '../types';
 import { C, STATUS } from '../lib/ui';
-import { apart, away, bootState, charged, isOn, sight, switchesOn, SUIT_MS, SWITCHES } from '../lib/startUp';
+import { apart, away, bootState, charged, enginesOn, ENGINES, isOn, jolt, sight, switchesOn, SUIT_MS, SWITCHES } from '../lib/startUp';
 import { CELLS, Suit } from './Suit';
+import { Blinkers, Dial, Scope, Screw, Toggle, wearImage } from './CockpitParts';
 import { Glyph } from './Glyph';
 
 // Waking the Deck, or starting AnthroDeck, from the pilot's seat. The suit
@@ -10,7 +11,8 @@ import { Glyph } from './Glyph';
 // projection come on, with pilot and machine as two rings closing on each other; once the sessions are in
 // they lock, the bay doors open, the machine surges out, and
 // the view leans into the main display, which is Home. The network, link and crew lines are real.
-// The triggers are the throttle. Nothing flashes fast, and with reduced motion it only fades.
+// The triggers are the throttle, and A flips the switches for a pilot who'd rather not wait for them;
+// every third one starts an engine. Nothing flashes fast, and with reduced motion it only fades.
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const HUD = '#8FE3B5';
@@ -21,11 +23,12 @@ interface Props {
   ready: boolean;              // the list is in
   sleptMs: number | null;      // null: a launch, not a wake
   sound: boolean;
+  haptics: boolean;
   onDone: () => void;
 }
 interface Frame { t: number; power: number; launch: number; rev: number }
 
-export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
+export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Props) {
   const start = useRef(performance.now());
   const readyAt = useRef<number | null>(null);
   if (ready && readyAt.current === null) readyAt.current = performance.now() - start.current;
@@ -35,13 +38,21 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
   const live = useRef(f);
   const calm = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const audio = useReactorSound(sound, live);
+  const [byHand, setByHand] = useState(0);     // how many switches are over, as far as the pilot has gone
+  const flip = useRef(() => {});
+  const feel = useRef((_ms: number, _hard: number) => {});
+  feel.current = (ms, hard) => {
+    if (!haptics) return;
+    const pad = [...navigator.getGamepads()].find(Boolean) as unknown as { vibrationActuator?: { playEffect?: (k: string, p: Record<string, number>) => Promise<unknown> } } | undefined;
+    void pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: hard, weakMagnitude: Math.min(1, hard * 1.3) }).catch(() => {});
+  };
 
   useEffect(() => {
     let raf = 0, last = 0, rev = 0, over = false;
     // A button still down from waking the Deck isn't a press.
-    let held = true;
+    let held = true, heldA = true;
     const finish = () => { if (!over) { over = true; done.current(); } };
-    const onKey = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') finish(); };
+    const onKey = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') finish(); else if (e.key === 'Enter' && !e.repeat) flip.current(); };
     window.addEventListener('keydown', onKey, true);
     const loop = (now: number) => {
       if (over) return;
@@ -50,6 +61,9 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
       const skip = !!pad?.buttons[1]?.pressed;
       if (skip && !held) { finish(); return; }
       held = skip;
+      const a = !!pad?.buttons[0]?.pressed;
+      if (a && !heldA) flip.current();
+      heldA = a;
       const pull = Math.max(pad?.buttons[6]?.value ?? 0, pad?.buttons[7]?.value ?? 0);
       rev += (pull - rev) * 0.08;
       if (now - last < 30) return;       // 30 a second is plenty, and leaves the Deck to the loading
@@ -64,12 +78,21 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
     return () => { over = true; cancelAnimationFrame(raf); window.removeEventListener('keydown', onKey, true); };
   }, []);
 
-  const flipped = switchesOn(f.power);
-  useEffect(() => { if (flipped) audio.clunk(flipped / SWITCHES); }, [flipped, audio]);
+  const flipped = Math.max(switchesOn(f.power), byHand);
+  flip.current = () => { if (live.current.t > SUIT_MS && flipped < SWITCHES) setByHand(flipped + 1); };
+  // When each engine caught.
+  const caught = useRef<number[]>([]);
+  while (caught.current.length < enginesOn(flipped)) caught.current.push(f.t);
+  const since = (n: number) => (n < caught.current.length ? f.t - caught.current[n] : null);
+  useEffect(() => {
+    if (!flipped) return;
+    audio.clunk(flipped / SWITCHES);
+    if (flipped % 3 === 0) { audio.engine(flipped / 3); feel.current(340, 0.75); } else feel.current(45, 0.35);
+  }, [flipped, audio]);
   // The plates going home, then the core.
   const beat = calm || f.t >= SUIT_MS ? 0 : f.t < 250 ? 0 : f.t < 480 ? 1 : f.t < 720 ? 2 : f.t < 950 ? 3 : 4;
-  useEffect(() => { if (beat === 4) audio.ignite(); else if (beat) audio.plate(beat); }, [beat, audio]);
-  useEffect(() => { if (f.launch > 0) audio.launch(); }, [f.launch > 0, audio]);
+  useEffect(() => { if (beat === 4) audio.ignite(); else if (beat) { audio.plate(beat); feel.current(70, 0.6); } }, [beat, audio]);
+  useEffect(() => { if (f.launch > 0) { audio.launch(); feel.current(900, 0.9); } }, [f.launch > 0, audio]);
 
   const crew = sessions.filter((s) => s.status !== 'offline');
   const reached = readyAt.current !== null;
@@ -78,7 +101,8 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
   const throttle = Math.max(f.rev, surge);
   const shake = calm ? 0 : throttle * 3.2;
   const sway = calm ? 0 : 1;
-  const bob = { x: Math.sin(f.t / 1500) * 3 * sway + Math.sin(f.t / 21) * shake, y: Math.sin(f.t / 1100) * 3 * sway + Math.cos(f.t / 17) * shake };
+  const kick = calm ? 0 : caught.current.reduce((n, at) => n + jolt(f.t - at), 0) * 7;
+  const bob = { x: Math.sin(f.t / 1500) * 3 * sway + Math.sin(f.t / 21) * shake, y: Math.sin(f.t / 1100) * 3 * sway + Math.cos(f.t / 17) * shake + kick };
   const line = f.launch > 0 || isOn('clear', f.power) ? 'Linked. She\'s all yours, pilot.'
     : reached ? 'Crew on the line. Linking you in.'
       : f.t > 14_000 ? 'Long sleep. Your crew is nearly on the line.'
@@ -94,8 +118,10 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
           <Defs power={f.power} />
           {isOn('hud', f.power) && <Projection f={f} crew={crew} reached={reached} line={line} bob={bob} />}
           <g transform={`translate(${bob.x} ${bob.y})`}>
-            <Canopy power={f.power} flipped={flipped} />
-            <Dash power={f.power} />
+            <Canopy power={f.power} flipped={flipped} onFlip={() => flip.current()} />
+            {!calm && <Scope out={isOn('hud', f.power) && f.launch < 0.12} gap={apart(f.power)} power={f.power} t={f.t} />}
+            <Dash power={f.power} t={f.t} />
+            {Array.from({ length: ENGINES }, (_, n) => <Dial key={n} n={n + 1} x={[74, 146, 1134, 1206][n]} y={[486, 492, 492, 486][n]} r={[27, 24, 24, 27][n]} since={since(n)} throttle={throttle} t={f.t} />)}
             <Checks f={f} reached={reached} crew={crew.length} />
             <Main f={f} crew={crew} reached={reached} line={line} />
             <Reactor f={f} throttle={throttle} />
@@ -104,7 +130,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, onDone }: Props) {
         </svg>
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 12, display: 'flex', justifyContent: 'center', gap: 24, fontSize: 14, color: '#A8A29A', opacity: (1 - Math.min(1, f.launch * 4)) * (calm ? 1 : sight(f.t)) }}>
-        <span><Glyph b="L2" /><Glyph b="R2" /> Throttle</span><span><Glyph b="B" /> Skip</span>
+        <span><Glyph b="A" /> Flip Switches</span><span><Glyph b="L2" /><Glyph b="R2" /> Throttle</span><span><Glyph b="B" /> Skip</span>
       </div>
       {!calm && <div style={{ position: 'absolute', inset: 0, opacity: 1 - lean, transform: `translate(${-bob.x * 0.5}px, ${-bob.y * 0.5}px) scale(${1 + surge * 0.03 + lean * 0.5})` }}>
         <Suit on={f.t > 60} worn={f.t >= SUIT_MS} charge={Math.round(charged(f.t) * CELLS)} title={sleptMs ? 'Welcome Back, Pilot' : 'Welcome Aboard, Pilot'} sub={sleptMs ? `You were away ${away(sleptMs)}` : 'Suiting up'} />
@@ -121,6 +147,9 @@ function Defs({ power }: { power: number }) {
       <linearGradient id="su-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#16211b" /><stop offset="1" stopColor="#0a0f0c" /></linearGradient>
       <linearGradient id="su-glove" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#6b635a" /><stop offset="1" stopColor="#2c2824" /></linearGradient>
       <linearGradient id="su-sleeve" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#8d4a33" /><stop offset="0.5" stopColor="#c96c4d" /><stop offset="1" stopColor="#6e3826" /></linearGradient>
+      <linearGradient id="su-chrome" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#8d857b" /><stop offset="0.4" stopColor="#FBF4E9" /><stop offset="1" stopColor="#6b635a" /></linearGradient>
+      <pattern id="su-wear" width="640" height="400" patternUnits="userSpaceOnUse"><image href={wearImage()} width="640" height="400" /></pattern>
+      <pattern id="su-lines" width="4" height="3" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#000" opacity="0.28" /></pattern>
       <radialGradient id="su-core"><stop offset="0" stopColor="#FFF3E6" /><stop offset="0.35" stopColor="#F2A27F" /><stop offset="1" stopColor={C.clay} stopOpacity="0" /></radialGradient>
       <radialGradient id="su-spill" cx="0.5" cy="0" r="0.9"><stop offset="0" stopColor={C.clay} stopOpacity={0.08 + power * 0.3} /><stop offset="1" stopColor={C.clay} stopOpacity="0" /></radialGradient>
       <filter id="su-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
@@ -129,45 +158,33 @@ function Defs({ power }: { power: number }) {
 }
 
 // The windshield's frame round the pilot, and the overhead panel with its switches.
-function Canopy({ power, flipped }: { power: number; flipped: number }) {
+function Canopy({ power, flipped, onFlip }: { power: number; flipped: number; onFlip: () => void }) {
   const rim = `rgba(217,119,87,${0.18 + power * 0.5})`;
   return (
     <g>
       <path fillRule="evenodd" fill="url(#su-steel)" d="M-60 -60 H1340 V860 H-60 Z M168 92 L48 420 L262 506 H1018 L1232 420 L1112 92 Z" />
+      <path fillRule="evenodd" fill="url(#su-wear)" d="M-60 -60 H1340 V860 H-60 Z M168 92 L48 420 L262 506 H1018 L1232 420 L1112 92 Z" />
       <path d="M168 92 L48 420 L262 506 H1018 L1232 420 L1112 92 Z" fill="none" stroke={rim} strokeWidth="3" />
       <path d="M158 80 L34 424 M1122 80 L1246 424" stroke="#0a0908" strokeWidth="9" fill="none" />
       {[[398, 92, 350, 506], [882, 92, 930, 506]].map(([x1, y1, x2, y2]) => (
         <g key={x1}><path d={`M${x1 - 7} ${y1} L${x2 - 13} ${y2} H${x2 + 13} L${x1 + 7} ${y1} Z`} fill="#1d1a18" stroke={rim} strokeWidth="1.2" /></g>
       ))}
-      {[[110, 180], [80, 262], [52, 340], [1170, 180], [1200, 262], [1228, 340]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="5" fill="#0e0d0c" stroke="#453f39" strokeWidth="1.5" />)}
-      <path d="M292 -20 H988 L966 88 H314 Z" fill="#1b1917" stroke="#3a3530" strokeWidth="2" />
-      {Array.from({ length: SWITCHES }, (_, i) => {
-        const on = i < flipped, x = 354 + i * 52, red = i === SWITCHES - 1;
-        const tone = red ? C.green : C.clay;
-        return (
-          <g key={i} transform={`translate(${x} 53)`}>
-            <circle cx="0" cy="-22" r="4.5" fill={on ? tone : '#2d2925'} filter={on ? 'url(#su-glow)' : undefined} />
-            <rect x="-10" y="-11" width="20" height="36" rx="5" fill="#0c0b0a" stroke="#4a433c" strokeWidth="1.5" />
-            <g style={{ transform: `translateY(${on ? -6 : 8}px)`, transition: 'transform 0.11s ease-in' }}><rect x="-5.5" y="-3" width="11" height="17" rx="4.5" fill={on ? '#EDE6DA' : '#8a8178'} /></g>
-          </g>
-        );
-      })}
+      {[[110, 180], [80, 262], [52, 340], [1170, 180], [1200, 262], [1228, 340]].map(([x, y]) => <Screw key={`${x}${y}`} x={x} y={y} turn={x + y} />)}
+      <path d="M292 -20 H988 L966 94 H314 Z" fill="#1b1917" stroke="#3a3530" strokeWidth="2" />
+      <path d="M292 -20 H988 L966 94 H314 Z" fill="url(#su-wear)" />
+      {Array.from({ length: SWITCHES }, (_, i) => <Toggle key={i} x={354 + i * 52} i={i} flipped={flipped} onFlip={onFlip} />)}
     </g>
   );
 }
 
-function Dash({ power }: { power: number }) {
+function Dash({ power, t }: { power: number; t: number }) {
   return (
     <g>
       <path d="M-60 566 L250 498 H1030 L1340 566 V860 H-60 Z" fill="url(#su-dash)" />
       <path d="M-60 566 L250 498 H1030 L1340 566" fill="none" stroke={`rgba(255,214,190,${0.1 + power * 0.35})`} strokeWidth="2.5" />
       <path d="M-60 566 L250 498 H1030 L1340 566 V860 H-60 Z" fill="url(#su-spill)" />
-      {/* Backlit keys under the side displays, coming on with the power. */}
-      {[0, 1].map((side) => Array.from({ length: 10 }, (_, i) => {
-        const x = (side ? 894 : 168) + (i % 5) * 45, y = 738 + Math.floor(i / 5) * 24;
-        const on = power > 0.2 + ((i * 7 + side * 3) % 10) * 0.055;
-        return <rect key={`${side}${i}`} x={x} y={y} width="36" height="16" rx="3" fill={on ? (i % 4 === 1 ? C.green : C.clay) : '#26221f'} opacity={on ? 0.75 : 1} style={{ transition: 'fill 0.3s' }} />;
-      }))}
+      <path d="M-60 566 L250 498 H1030 L1340 566 V860 H-60 Z" fill="url(#su-wear)" />
+      <Blinkers x={161} y={738} side={0} power={power} t={t} /><Blinkers x={893} y={738} side={1} power={power} t={t} />
     </g>
   );
 }
@@ -181,6 +198,7 @@ function Screen({ x, y, w, h, on, children }: { x: number; y: number; w: number;
       <g style={{ transformBox: 'fill-box', transformOrigin: 'center', transform: on ? 'scaleY(1)' : 'scaleY(0.01)', opacity: on ? 1 : 0, transition: 'transform 0.28s cubic-bezier(0.2,0.8,0.2,1), opacity 0.12s' }}>
         <rect x={x} y={y} width={w} height={h} rx="6" fill="none" stroke="rgba(143,227,181,0.3)" />
         {children}
+        <rect x={x} y={y} width={w} height={h} rx="6" fill="url(#su-lines)" pointerEvents="none" />
       </g>
     </g>
   );
@@ -254,7 +272,7 @@ function Reactor({ f, throttle }: { f: Frame; throttle: number }) {
 // On the windshield: the aiming circle, a horizon, tapes that follow the throttle, the line for the
 // pilot, and the crew picked out in the bay as they answer. It moves against the cockpit.
 function Projection({ f, crew, reached, line, bob }: { f: Frame; crew: RcSession[]; reached: boolean; line: string; bob: { x: number; y: number } }) {
-  const spots = [[206, 214], [946, 190], [190, 338], [962, 330]];
+  const spots = [[206, 168], [190, 228], [176, 288], [162, 348]];
   const gap = apart(f.power) * 92;
   const speed = Math.round(f.power * 40 + f.rev * 160 + Math.min(1, f.launch * 1.7) * 700);
   return (
@@ -426,6 +444,7 @@ function useReactorSound(enabled: boolean, frame: React.RefObject<{ power: numbe
     return {
       clunk: (p: number) => { note(1700, 500, 28, 0.06, 0, 'square'); note(190 + p * 60, 60, 110, 0.12, 0.012); },
       plate: (n: number) => { note(900 - n * 120, 240, 45, 0.07, 0, 'square'); note(120 - n * 12, 42, 190, 0.2, 0.01); },
+      engine: (n: number) => { note(70, 34, 320, 0.26); note(48 + n * 9, 150 + n * 34, 1500, 0.045, 0.05, 'sawtooth'); note(96 + n * 18, 310 + n * 60, 1500, 0.018, 0.05, 'triangle'); },
       ignite: () => { note(90, 520, 900, 0.05, 0, 'triangle'); note(180, 1040, 900, 0.022); },
       launch: () => [262, 330, 392, 523].forEach((f, i) => note(f, f * 1.01, 620, 0.045, i * 0.09, 'triangle')),
     };

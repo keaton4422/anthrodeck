@@ -29,6 +29,13 @@ export const SYSTEMS = { left: 0.14, centre: 0.24, right: 0.38, hud: 0.55, clear
 export type System = keyof typeof SYSTEMS;
 export const isOn = (s: System, power: number): boolean => power >= SYSTEMS[s];
 
+// Every third switch starts an engine. One catching jolts the cockpit, and its needle kicks past its mark
+// and swings back to it. `ms`: since it caught.
+export const ENGINES = 4;
+export const enginesOn = (switches: number): number => Math.min(ENGINES, Math.floor(switches / 3));
+export const jolt = (ms: number): number => (ms < 0 || ms > 1200 ? 0 : Math.exp(-ms / 240) * Math.cos(ms / 17));
+export const needle = (ms: number): number => (ms <= 0 ? 0 : 1 - Math.exp(-ms / 420) * Math.cos(ms / 130));
+
 // The suit first: its plates lock in and its core charges, then the visor clears on the cockpit.
 export const charged = (t: number): number => Math.max(0, Math.min(1, (t - 800) / (SUIT_MS - 1000)));
 export const sight = (t: number): number => Math.max(0, Math.min(1, (t - SUIT_MS) / 600));

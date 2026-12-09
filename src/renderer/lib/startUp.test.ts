@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { away, apart, bootState, charged, isOn, sight, switchesOn, FULL_MS, LAUNCH_MS, LEAST_MS, MOST_MS, SUIT_MS, SWITCHES } from './startUp';
+import { away, enginesOn, jolt, needle, apart, bootState, charged, isOn, sight, switchesOn, FULL_MS, LAUNCH_MS, LEAST_MS, MOST_MS, SUIT_MS, SWITCHES } from './startUp';
 
 describe('the start-up after a wake', () => {
   it('never reaches full power before the sessions are in', () => {
@@ -27,6 +27,13 @@ describe('the start-up after a wake', () => {
     expect(charged(SUIT_MS)).toBe(1);
     expect(sight(SUIT_MS)).toBe(0);
     expect(sight(LEAST_MS)).toBe(1);
+  });
+  it('starts an engine with every third switch: a jolt that dies away, a needle that overshoots and settles', () => {
+    expect([0, 2, 3, 8, 12, 14].map(enginesOn)).toEqual([0, 0, 1, 2, 4, 4]);
+    expect(Math.abs(jolt(0))).toBe(1);
+    expect(Math.abs(jolt(1100))).toBeLessThan(0.02);
+    expect(Math.max(...Array.from({ length: 100 }, (_, i) => needle(i * 20)))).toBeGreaterThan(1.1);
+    expect(needle(4000)).toBeCloseTo(1, 2);
   });
   it('links pilot and machine only once the sessions are in', () => {
     expect(apart(bootState(MOST_MS - 1, null).power)).toBeGreaterThan(0.1);
