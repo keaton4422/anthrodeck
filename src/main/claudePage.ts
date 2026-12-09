@@ -692,6 +692,13 @@ export class ClaudePage {
         void wc.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adKey && window.__adKey('${dir}', ${!!input.isAutoRepeat})` }]).catch(() => {});
       }
     });
+    // Only the page on screen may have the keyboard and controller. One loading out of sight (ahead of time, or
+    // behind the loader) can be handed them as it's added to the window or as claude.ai focuses its own box:
+    // AnthroDeck's interface then gets no controller until it's touched. This was a launch's dead pad.
+    wc.on('focus', () => {
+      if (this.win.isDestroyed() || (view === this.view && this.ready && !this.covered)) return;
+      this.win.webContents.focus();
+    });
     // Dressed as AnthroDeck before it's ever seen.
     wc.on('dom-ready', () => {
       void wc.insertCSS(SKIN_CSS).catch(() => {});
