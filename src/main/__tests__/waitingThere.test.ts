@@ -44,16 +44,19 @@ describe('a session waiting on its own computer', () => {
 });
 
 describe('the chime', () => {
-  it('is a phone\'s buzz in a speaker: bursts with silence between, a 217 Hz pulse, never clipped', async () => {
-    const { buzz, lengthOf } = await import('../pings');
-    const bursts: [number, number, number][] = [[0, 0.05, 1], [0.085, 0.05, 1], [0.4, 0.05, 0.5]];
-    const peak = (from: number, to: number) => Math.max(...Array.from({ length: 3000 }, (_, i) => Math.abs(buzz(bursts, from + ((to - from) * i) / 3000))));
+  it('is a phone\'s buzz in a speaker: short bursts of 217 Hz pulses with silence between, dulled, never clipped', async () => {
+    const { buzz, dull, lengthOf } = await import('../pings');
+    const bursts: [number, number, number][] = [[0, 4 / 217, 1], [0.1, 4 / 217, 1], [0.2, 4 / 217, 0.5]];
+    const at = (from: number, to: number) => Array.from({ length: 3000 }, (_, i) => buzz(bursts, from + ((to - from) * i) / 3000));
     expect(buzz(bursts, 0)).toBe(0);
-    expect(peak(0.005, 0.045)).toBeGreaterThan(0.5);
-    expect(peak(0.055, 0.08)).toBe(0);
-    expect(peak(0.4, 0.45)).toBeLessThan(peak(0.005, 0.045));
-    expect(peak(0, 0.5)).toBeLessThan(1.6);
-    expect(buzz(bursts, 0.02 + 1 / 217)).toBeCloseTo(buzz(bursts, 0.02) * (0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * (0.02 + 1 / 217))) / (0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * 0.02)), 5);
-    expect(lengthOf(bursts)).toBeCloseTo(0.5, 5);
+    expect(Math.max(...at(0.004, 0.014))).toBe(1);
+    expect(at(0.004, 0.014).filter((v) => v > 0).length / 3000).toBeCloseTo(0.125, 1);   // an eighth of each cycle
+    expect(Math.max(...at(0.02, 0.099).map(Math.abs))).toBe(0);
+    expect(Math.max(...at(0.204, 0.214))).toBe(0.5);
+    expect(lengthOf(bursts)).toBeCloseTo(0.2 + 4 / 217 + 0.06, 5);
+    const out = dull([0, 1, 1, 1, 1]);
+    expect(out[1]).toBe(0.25);
+    expect(out[4]).toBeLessThan(1);
+    expect(Math.max(...dull(Array.from({ length: 4410 }, (_, k) => 9000 * buzz(bursts, k / 44100))).map(Math.abs))).toBeLessThan(32000);
   });
 });

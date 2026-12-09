@@ -25,32 +25,34 @@ export function news(before: Heard | null, st: LiveState): { heard: Heard; ping:
 }
 
 // Two sounds, since nothing can be drawn over a game (gamescope keeps that for Steam and MangoHud). Both
-// are the buzz a speaker used to make when a phone beside it was about to get a text: a GSM phone sends in
-// bursts 217 times a second, and its handshake has a rhythm, "dit-di-dit, dit-di-dit". A session waiting
-// on the pilot is the whole of it, three groups and the run of dits after; one that finished is a single
-// group trailing off, quieter.
+// are the buzz a speaker used to make when a phone beside it was about to get a text, to the measure of a
+// real recording: a GSM phone sends 217 pulses a second, each an eighth of its cycle; a "dit" is four of
+// them, dits come a tenth of a second apart, and groups a quarter second apart. A session waiting on the
+// pilot is three groups of three; one that finished is a single group, quieter. (Chosen by ear on the Deck
+// from some thirty variations: keep its numbers.)
 export type PingKind = 'ask' | 'done';
-const DIT = 0.052;
-const group = (at: number, loud = 1): [number, number, number][] => [[at, DIT, loud], [at + 0.085, DIT, loud], [at + 0.17, DIT * 1.25, loud]];
-const run = (at: number, n: number, loud: number): [number, number, number][] => Array.from({ length: n }, (_, i) => [at + i * 0.115, DIT, loud * (1 - i / (n + 1))]);
+const DIT = 0.0185;   // four pulses
+const three = (at: number): [number, number, number][] => [[at, DIT, 1], [at + 0.1, DIT, 1], [at + 0.2, DIT, 1]];
+const EVERY = 0.2 + DIT + 0.26;
 // Each burst: [when, how long, how loud].
 const NOTES: Record<PingKind, { bursts: [number, number, number][]; gain: number }> = {
-  ask: { bursts: [...group(0), ...group(0.4), ...group(0.8), ...run(1.2, 5, 0.9)], gain: 5200 },
-  done: { bursts: [...group(0), ...run(0.4, 3, 0.7)], gain: 3600 },
+  ask: { bursts: [...three(0), ...three(EVERY), ...three(EVERY * 2)], gain: 9000 },
+  done: { bursts: three(0), gain: 6000 },
 };
-export const lengthOf = (bursts: [number, number, number][]): number => Math.max(...bursts.map(([at, len]) => at + len)) + 0.05;
-// One moment of it, -1 to 1 or so: inside a burst, the 217 Hz pulse train as a small speaker gives it back
-// (its overtones falling away), a touch uneven as the real thing was.
+export const lengthOf = (bursts: [number, number, number][]): number => Math.max(...bursts.map(([at, len]) => at + len)) + 0.06;
+// One moment of it before the speaker: inside a burst, the pulse train (no net push on the cone), else nothing.
 export function buzz(bursts: [number, number, number][], t: number): number {
   for (const [at, len, loud] of bursts) {
     const u = t - at;
     if (u < 0 || u > len) continue;
-    let v = 0;
-    for (let n = 1; n <= 14; n++) v += Math.sin(2 * Math.PI * 217 * n * t) / n ** 0.75;
-    const wobble = 0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * t);
-    return (v / 3.2) * loud * wobble * Math.min(1, u / 0.003, (len - u) / 0.004);
+    return ((t * 217) % 1 < 0.125 ? 1 : -0.125 / 0.875) * loud * Math.min(1, u / 0.003, (len - u) / 0.004);
   }
   return 0;
+}
+// A small speaker's dullness: each sample goes a quarter of the way to where the signal is.
+export function dull(samples: number[], k = 0.25): number[] {
+  let y = 0;
+  return samples.map((x) => (y += k * (x - y)));
 }
 
 export function pingKind(why: string): PingKind {
@@ -77,11 +79,11 @@ export class PingGate {
 
 // Written once per kind as a WAV.
 function chimeFile(kind: PingKind): string {
-  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-3.wav`);
+  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-4.wav`);
   if (fs.existsSync(file)) return file;
   const rate = 44100;
   const { bursts, gain } = NOTES[kind];
-  const samples = Array.from({ length: Math.floor(rate * lengthOf(bursts)) }, (_, k) => Math.round(gain * buzz(bursts, k / rate)));
+  const samples = dull(Array.from({ length: Math.floor(rate * lengthOf(bursts)) }, (_, k) => gain * buzz(bursts, k / rate))).map(Math.round);
   const data = Buffer.alloc(samples.length * 2);
   samples.forEach((s, i) => data.writeInt16LE(s, i * 2));
   const h = Buffer.alloc(44);
