@@ -24,16 +24,29 @@ export function news(before: Heard | null, st: LiveState): { heard: Heard; ping:
   return { heard, ping: done ? `${name(done)} finished` : null };
 }
 
-// Two sounds, since nothing can be drawn over a game (gamescope keeps that for Steam and MangoHud):
-// a session waiting on the pilot rises three notes, one that finished falls two, softer.
+// Two sounds, since nothing can be drawn over a game (gamescope keeps that for Steam and MangoHud): a
+// session waiting on the pilot is two soft bell notes going up, one that finished two going down, quieter.
+// Bells, not beeps: each note has overtones that die away faster than it does, and rings into the next.
 export type PingKind = 'ask' | 'done';
-const NOTES: Record<PingKind, { notes: [number, number][]; gain: number }> = {
-  ask: { notes: [[880, 0.12], [1175, 0.12], [1568, 0.3]], gain: 11000 },
-  done: { notes: [[1320, 0.16], [880, 0.3]], gain: 7000 },
+const NOTES: Record<PingKind, { notes: [number, number][]; gain: number }> = {   // [pitch, when it starts]
+  ask: { notes: [[659.25, 0], [987.77, 0.17]], gain: 6200 },
+  done: { notes: [[783.99, 0], [523.25, 0.15]], gain: 4200 },
 };
+const RING_S = 1.15;
+// One moment of a chime, -1 to 1 or so.
+export function bell(notes: [number, number][], t: number): number {
+  let v = 0;
+  for (const [f, at] of notes) {
+    const u = t - at;
+    if (u < 0) continue;
+    const w = 2 * Math.PI * f * u;
+    v += Math.min(1, u / 0.006) * Math.exp(-u * 4.6) * (Math.sin(w) + 0.32 * Math.exp(-u * 5) * Math.sin(2 * w) + 0.1 * Math.exp(-u * 11) * Math.sin(3.01 * w));
+  }
+  return v * Math.min(1, (RING_S - t) / 0.05);   // and out without a click
+}
 
 export function pingKind(why: string): PingKind {
-  return / (?:needs you(?: on its computer)?|lost its connection)$/.test(why) ? 'ask' : 'done';
+  return / needs you(?: on its computer)?$/.test(why) ? 'ask' : 'done';
 }
 
 // The same news can come twice (the AnthroDeck plugin and Remote Control's list both tell it), and
@@ -56,15 +69,11 @@ export class PingGate {
 
 // Written once per kind as a WAV.
 function chimeFile(kind: PingKind): string {
-  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}.wav`);
+  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-2.wav`);
   if (fs.existsSync(file)) return file;
   const rate = 44100;
   const { notes, gain } = NOTES[kind];
-  const samples: number[] = [];
-  for (const [f, dur] of notes) {
-    const n = Math.floor(rate * dur);
-    for (let i = 0; i < n; i++) samples.push(Math.round(gain * Math.min(1, i / 400) * (1 - i / n) * Math.sin(2 * Math.PI * f * i / rate)));
-  }
+  const samples = Array.from({ length: Math.floor(rate * RING_S) }, (_, k) => Math.round(gain * bell(notes, k / rate)));
   const data = Buffer.alloc(samples.length * 2);
   samples.forEach((s, i) => data.writeInt16LE(s, i * 2));
   const h = Buffer.alloc(44);

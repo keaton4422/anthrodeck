@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asksThere, runsInBackground } from '../sessionLook';
-import { rcNews, withBackground, withThere, type RcSession } from '../rcSessions';
+import { rcNews, settled, withBackground, withThere, type RcSession } from '../rcSessions';
 import { pingKind } from '../pings';
 
 describe('a session with something still running in the background', () => {
@@ -15,7 +15,9 @@ describe('a session with something still running in the background', () => {
     const now = withBackground(idle, new Set(['a', 'b']));
     expect(now.map((s) => [s.status, !!s.background])).toEqual([['busy', true], ['busy', false]]);
     expect(rcNews([{ ref: 'a', name: 'A', status: 'busy' }], now)).toEqual([]);
-    expect(rcNews(now, idle).map((n) => n.why)).toEqual(['A finished']);
+    const pending = new Set<string>();
+    expect(settled(pending, now, idle)).toEqual([]);
+    expect(settled(pending, idle, idle).map((n) => n.why)).toEqual(['A finished']);
   });
 });
 
@@ -26,7 +28,7 @@ describe('a session waiting on its own computer', () => {
       expect(asksThere(s, 6000)).toBe(true);
     }
     expect(asksThere('Using computer-use: screenshot', 20_000)).toBe(false);
-    expect(asksThere('Using computer-use: screenshot', 100_000)).toBe(true);
+    expect(asksThere('Using computer-use: computer batch', 600_000)).toBe(false);
     expect(asksThere('I should use computer-use: request access before the screenshot', 600_000)).toBe(false);
     expect(asksThere('Running every suite, then deploying', 3_600_000)).toBe(false);
   });
@@ -37,5 +39,19 @@ describe('a session waiting on its own computer', () => {
     const [n] = rcNews(list, now);
     expect(n.why).toBe('B needs you on its computer');
     expect(pingKind(n.why)).toBe('ask');
+    expect(pingKind('B lost its connection')).toBe('done');
+  });
+});
+
+describe('the chime', () => {
+  it('is a bell: quick to sound, ringing down, silent at its end, never clipped', async () => {
+    const { bell } = await import('../pings');
+    const notes: [number, number][] = [[659.25, 0], [987.77, 0.17]];
+    const peak = (from: number, to: number) => Math.max(...Array.from({ length: 2000 }, (_, i) => Math.abs(bell(notes, from + ((to - from) * i) / 2000))));
+    expect(bell(notes, 0)).toBe(0);
+    expect(peak(0, 0.05)).toBeGreaterThan(0.6);
+    expect(peak(0.9, 1.0)).toBeLessThan(0.12);
+    expect(Math.abs(bell(notes, 1.15))).toBeLessThan(0.001);
+    expect(peak(0, 1.15)).toBeLessThan(2.2);
   });
 });

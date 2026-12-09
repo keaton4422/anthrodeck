@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { believable, rcDropped, rcNews, stillDone, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
+import { believable, rcDropped, rcNews, settled, stillDone, parseRcSessions, RcChats, unwrap, type RcEntry } from '../rcSessions';
 
 const LISTING = `Peer sessions (6):
   LED Window camera loader [609e05]  ·  interactive  ·  idle  ·  Claude Desktop session  ·  started 4d ago
@@ -81,7 +81,18 @@ describe('being called back', () => {
     expect(rcNews(null, at('requires_action'))).toEqual([]);
     expect(rcNews(at('running'), at('requires_action'))).toEqual([{ ref: '3c521d', why: 'Vendor portal needs you' }]);
     expect(rcNews(at('requires_action'), at('requires_action'))).toEqual([]);
-    expect(rcNews(at('running'), at('idle'))).toEqual([{ ref: '3c521d', why: 'Vendor portal finished' }]);
+    expect(rcNews(at('running'), at('idle'))).toEqual([]);
+  });
+  it('says one finished only once it has stayed idle, not when it goes straight on', () => {
+    const pending = new Set<string>();
+    expect(settled(pending, null, at('idle'))).toEqual([]);
+    expect(settled(pending, at('running'), at('idle'))).toEqual([]);
+    expect(settled(pending, at('idle'), at('idle'))).toEqual([{ ref: '3c521d', why: 'Vendor portal finished' }]);
+    expect(settled(pending, at('idle'), at('idle'))).toEqual([]);
+    expect(settled(pending, at('running'), at('idle'))).toEqual([]);
+    expect(settled(pending, at('idle'), at('running'))).toEqual([]);      // it was only between steps
+    expect(settled(pending, at('running'), at('running'))).toEqual([]);
+    expect(pending.size).toBe(0);
     expect(rcNews(at('running'), at('offline'))).toEqual([]);
   });
   it('keeps a finished session marked until it is opened or works again', () => {

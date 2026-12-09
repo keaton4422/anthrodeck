@@ -36,7 +36,7 @@ import { LiveLink, setupRelay, WATCH_PY, type LiveLinkStatus } from '../live';
 import { DeckRc, linkSpawner, setupHub, stopHub, type HubResult, type LinkSpawner } from '../rclink';
 import { reconnectHeld } from '../held';
 import { ACTIVITY_PY, toActivity, type RawActivity } from '../activity';
-import { believable, reachable, rcDropped, rcNews, type Watched, withBackground, withThere, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
+import { believable, reachable, rcDropped, rcNews, settled, type Watched, withBackground, withThere, stillDone, parseRcSessions, RcChats, type RcSession } from '../rcSessions';
 import { RemoteAsks } from '../remoteAsks';
 
 interface Pending<T> { resolve: (v: T) => void; fallback: T }
@@ -155,6 +155,8 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
   let rcHeard: RcSession[] | null = null;   // the listing before, to tell what's new
   let rcBackground: ReadonlySet<string> = new Set();   // turn over, something still running (from their pages)
   let rcThere: ReadonlySet<string> = new Set();   // waiting on their own computer (from their pages)
+  const rcPending = new Set<string>();       // seen going idle: finished, if they're idle still in a moment
+  const CONFIRM_MS = 7000;
   const rcWatched: Watched = new Map();      // working or waiting, in case they drop out
   let rcDone = new Set<string>();            // finished, not opened since
   const sendWaiting = () => send('rc:waiting', { needs: rcKnown.filter((x) => x.status === 'needs').length, done: rcDone.size });
@@ -170,7 +172,9 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       const fresh = believable(found, rcQuietAt === null ? 0 : Date.now() - rcQuietAt);
       if (fresh) {
         rcKnown = found;
-        for (const n of [...rcNews(rcHeard, found), ...rcDropped(rcWatched, found)]) liveEvents.emit('ping', n.why, n.ref);
+        const calm = settled(rcPending, rcHeard, found);
+        if (rcPending.size) setTimeout(() => void readSessions(), CONFIRM_MS);
+        for (const n of [...rcNews(rcHeard, found), ...calm, ...rcDropped(rcWatched, found)]) liveEvents.emit('ping', n.why, n.ref);
         rcDone = stillDone(rcDone, rcHeard, found);
         rcHeard = found;
         sendWaiting();

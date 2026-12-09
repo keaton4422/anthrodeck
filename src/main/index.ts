@@ -179,6 +179,7 @@ function tellPilot(why: string, ref?: string): void {
   const here = !beside || beside.state().shown;
   if (here && ref && claudePage?.onScreen() === ref) return;   // they're looking at it
   const g = gate.pass(why, Date.now());
+  console.log(`[ping] ${why}${g.tell ? '' : ' (said already)'}${g.chime ? ' · chime' : ''}`);   // so a chime can be traced to its reason
   if (g.chime && (!here || store.get('sound', true) !== false)) chime(pingKind(why));
   if (g.tell) mainWindow?.webContents.send(here ? 'app:alert' : 'steam:ping', here ? { why, ref: ref ?? null } : why);
 }
