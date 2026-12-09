@@ -9,12 +9,14 @@ export const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s
 // Waiting on the pilot, done (with a reply), then running.
 export const active = (all: RcSession[]) => [...all.filter((x) => x.status === 'needs'), ...all.filter(theirTurn), ...all.filter((x) => x.status === 'busy')];
 
-// The tabs, given the ones there were. They keep their order and stay while the pilot goes through
-// them, whatever the sessions do meanwhile; a session that becomes active joins at the end. With
-// few active, other sessions that are online make it up to four, so there's somewhere to go.
-export function tabsFor(before: RcSession[], all: RcSession[], open: RcSession): RcSession[] {
+// The tabs, given the ones there were: the sessions worth going to. Those waiting on the pilot, finished or
+// at work, and the ones used lately (`recentAt`, lib/activity: opening one counts), never one that's only
+// parked or has gone offline. They keep their order and stay while the pilot goes through them, whatever
+// the sessions do meanwhile; one that becomes active joins at the end.
+export function tabsFor(before: RcSession[], all: RcSession[], open: RcSession, recentAt: (ref: string) => number | null = () => null): RcSession[] {
   const now = new Map(all.map((s) => [s.ref, s]));
-  const tabs = before.map((s) => now.get(s.ref) ?? s);
+  const here = (ref: string) => (now.get(ref)?.status ?? 'offline') !== 'offline';
+  const tabs = before.filter((s) => s.ref === open.ref || here(s.ref)).map((s) => now.get(s.ref) ?? s);
   const add = (s: RcSession) => { if (tabs.length < TABS_MAX && !tabs.some((t) => t.ref === s.ref)) tabs.push(now.get(s.ref) ?? s); };
   const next = active(all);
   if (!tabs.length) next.forEach(add);
@@ -23,7 +25,7 @@ export function tabsFor(before: RcSession[], all: RcSession[], open: RcSession):
     if (before.length) add(open); else tabs.unshift(now.get(open.ref) ?? open);
   }
   next.forEach(add);
-  for (const s of all) if (tabs.length < 4 && s.status !== 'offline') add(s);
+  all.filter((s) => here(s.ref) && recentAt(s.ref) !== null).sort((a, b) => (recentAt(b.ref) ?? 0) - (recentAt(a.ref) ?? 0)).forEach(add);
   return tabs;
 }
 

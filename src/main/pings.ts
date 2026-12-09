@@ -24,25 +24,33 @@ export function news(before: Heard | null, st: LiveState): { heard: Heard; ping:
   return { heard, ping: done ? `${name(done)} finished` : null };
 }
 
-// Two sounds, since nothing can be drawn over a game (gamescope keeps that for Steam and MangoHud): a
-// session waiting on the pilot is two soft bell notes going up, one that finished two going down, quieter.
-// Bells, not beeps: each note has overtones that die away faster than it does, and rings into the next.
+// Two sounds, since nothing can be drawn over a game (gamescope keeps that for Steam and MangoHud). Both
+// are the buzz a speaker used to make when a phone beside it was about to get a text: a GSM phone sends in
+// bursts 217 times a second, and its handshake has a rhythm, "dit-di-dit, dit-di-dit". A session waiting
+// on the pilot is the whole of it, three groups and the run of dits after; one that finished is a single
+// group trailing off, quieter.
 export type PingKind = 'ask' | 'done';
-const NOTES: Record<PingKind, { notes: [number, number][]; gain: number }> = {   // [pitch, when it starts]
-  ask: { notes: [[659.25, 0], [987.77, 0.17]], gain: 6200 },
-  done: { notes: [[783.99, 0], [523.25, 0.15]], gain: 4200 },
+const DIT = 0.052;
+const group = (at: number, loud = 1): [number, number, number][] => [[at, DIT, loud], [at + 0.085, DIT, loud], [at + 0.17, DIT * 1.25, loud]];
+const run = (at: number, n: number, loud: number): [number, number, number][] => Array.from({ length: n }, (_, i) => [at + i * 0.115, DIT, loud * (1 - i / (n + 1))]);
+// Each burst: [when, how long, how loud].
+const NOTES: Record<PingKind, { bursts: [number, number, number][]; gain: number }> = {
+  ask: { bursts: [...group(0), ...group(0.4), ...group(0.8), ...run(1.2, 5, 0.9)], gain: 5200 },
+  done: { bursts: [...group(0), ...run(0.4, 3, 0.7)], gain: 3600 },
 };
-const RING_S = 1.15;
-// One moment of a chime, -1 to 1 or so.
-export function bell(notes: [number, number][], t: number): number {
-  let v = 0;
-  for (const [f, at] of notes) {
+export const lengthOf = (bursts: [number, number, number][]): number => Math.max(...bursts.map(([at, len]) => at + len)) + 0.05;
+// One moment of it, -1 to 1 or so: inside a burst, the 217 Hz pulse train as a small speaker gives it back
+// (its overtones falling away), a touch uneven as the real thing was.
+export function buzz(bursts: [number, number, number][], t: number): number {
+  for (const [at, len, loud] of bursts) {
     const u = t - at;
-    if (u < 0) continue;
-    const w = 2 * Math.PI * f * u;
-    v += Math.min(1, u / 0.006) * Math.exp(-u * 4.6) * (Math.sin(w) + 0.32 * Math.exp(-u * 5) * Math.sin(2 * w) + 0.1 * Math.exp(-u * 11) * Math.sin(3.01 * w));
+    if (u < 0 || u > len) continue;
+    let v = 0;
+    for (let n = 1; n <= 14; n++) v += Math.sin(2 * Math.PI * 217 * n * t) / n ** 0.75;
+    const wobble = 0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * t);
+    return (v / 3.2) * loud * wobble * Math.min(1, u / 0.003, (len - u) / 0.004);
   }
-  return v * Math.min(1, (RING_S - t) / 0.05);   // and out without a click
+  return 0;
 }
 
 export function pingKind(why: string): PingKind {
@@ -69,11 +77,11 @@ export class PingGate {
 
 // Written once per kind as a WAV.
 function chimeFile(kind: PingKind): string {
-  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-2.wav`);
+  const file = path.join(os.tmpdir(), `anthrodeck-chime-${kind}-3.wav`);
   if (fs.existsSync(file)) return file;
   const rate = 44100;
-  const { notes, gain } = NOTES[kind];
-  const samples = Array.from({ length: Math.floor(rate * RING_S) }, (_, k) => Math.round(gain * bell(notes, k / rate)));
+  const { bursts, gain } = NOTES[kind];
+  const samples = Array.from({ length: Math.floor(rate * lengthOf(bursts)) }, (_, k) => Math.round(gain * buzz(bursts, k / rate)));
   const data = Buffer.alloc(samples.length * 2);
   samples.forEach((s, i) => data.writeInt16LE(s, i * 2));
   const h = Buffer.alloc(44);

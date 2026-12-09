@@ -35,6 +35,7 @@ import { DRIVE_MODE_LABELS, nextDriveMode, normalizeModel } from '../main/engine
 import { useVoice } from './hooks/useVoice';
 import { useLive } from './hooks/useLive';
 import { active, nearby, tabBy, tabsFor } from './lib/tabs';
+import { recentAt } from './lib/activity';
 import { ClaudePage, KeyboardGone, type PageFor } from './components/ClaudePage';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useLocalVoice } from './hooks/useLocalVoice';
@@ -115,8 +116,8 @@ export default function App() {
   useEffect(() => {
     if (!rcOpen?.ref) { setTabs([]); return undefined; }
     let on = true;
-    setTabs((t) => tabsFor(t, rosterNow.current, rcOpen));
-    const read = () => void window.electronAPI.rcSessions().then((r) => { if (on && r.fresh) setTabs((t) => tabsFor(t, r.sessions, rcOpen)); }).catch(() => {});
+    setTabs((t) => tabsFor(t, rosterNow.current, rcOpen, recentAt));
+    const read = () => void window.electronAPI.rcSessions().then((r) => { if (on && r.fresh) setTabs((t) => tabsFor(t, r.sessions, rcOpen, recentAt)); }).catch(() => {});
     read();
     const id = window.setInterval(read, 15_000);
     return () => { on = false; window.clearInterval(id); };

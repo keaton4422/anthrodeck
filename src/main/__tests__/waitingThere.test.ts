@@ -44,14 +44,16 @@ describe('a session waiting on its own computer', () => {
 });
 
 describe('the chime', () => {
-  it('is a bell: quick to sound, ringing down, silent at its end, never clipped', async () => {
-    const { bell } = await import('../pings');
-    const notes: [number, number][] = [[659.25, 0], [987.77, 0.17]];
-    const peak = (from: number, to: number) => Math.max(...Array.from({ length: 2000 }, (_, i) => Math.abs(bell(notes, from + ((to - from) * i) / 2000))));
-    expect(bell(notes, 0)).toBe(0);
-    expect(peak(0, 0.05)).toBeGreaterThan(0.6);
-    expect(peak(0.9, 1.0)).toBeLessThan(0.12);
-    expect(Math.abs(bell(notes, 1.15))).toBeLessThan(0.001);
-    expect(peak(0, 1.15)).toBeLessThan(2.2);
+  it('is a phone\'s buzz in a speaker: bursts with silence between, a 217 Hz pulse, never clipped', async () => {
+    const { buzz, lengthOf } = await import('../pings');
+    const bursts: [number, number, number][] = [[0, 0.05, 1], [0.085, 0.05, 1], [0.4, 0.05, 0.5]];
+    const peak = (from: number, to: number) => Math.max(...Array.from({ length: 3000 }, (_, i) => Math.abs(buzz(bursts, from + ((to - from) * i) / 3000))));
+    expect(buzz(bursts, 0)).toBe(0);
+    expect(peak(0.005, 0.045)).toBeGreaterThan(0.5);
+    expect(peak(0.055, 0.08)).toBe(0);
+    expect(peak(0.4, 0.45)).toBeLessThan(peak(0.005, 0.045));
+    expect(peak(0, 0.5)).toBeLessThan(1.6);
+    expect(buzz(bursts, 0.02 + 1 / 217)).toBeCloseTo(buzz(bursts, 0.02) * (0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * (0.02 + 1 / 217))) / (0.86 + 0.14 * Math.sin(2 * Math.PI * 31 * 0.02)), 5);
+    expect(lengthOf(bursts)).toBeCloseTo(0.5, 5);
   });
 });
