@@ -15,7 +15,7 @@ import { TermLoader } from './TermLoader';
 // Pad: up/down scroll the conversation; left/right move a ring over the buttons around it (the
 // box's, an approval's, a question's) and A presses it (Deny first on an
 // approval; the page reads those itself, main/claudePage.ts); X puts the cursor in its message box
-// with Steam's keyboard up; the right stick scrolls; L1 and R1 go to the session beside it; B back to Home; the touchscreen works it too.
+// with Steam's keyboard up; the right stick scrolls; L1 and R1, or the Deck's back buttons, go to the session beside it; B back to Home; the touchscreen works it too.
 
 // `engine`: Claude Code's own sign-in on this page instead of a session (main/claudeLogin.ts).
 // `env`: a new task in that folder on one of the pilot's computers (claude.ai's new session page).

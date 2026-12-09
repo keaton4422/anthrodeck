@@ -334,7 +334,7 @@ Home then switches between this device and the Mac (**Y**). On the Mac side you 
 - **ask_user / teach prompts**: face buttons **A/B/X/Y** map to the on-screen options.
 - **Approvals** (commands, tools): **A** allow · **B** deny · **X** always allow this session (only
   when Claude Code proposes a scoped rule).
-- **A session's page**: **L1 / R1** the session beside it (the tabs along the top) · **D-pad** to an
+- **A session's page**: **L1 / R1** or the Deck's back buttons (L4/L5 back, R4/R5 on) the session beside it (the tabs along the top) · **D-pad** to an
   answer, **A** sends it · **X** type · **L2** talk · **B** back to Home.
 - **R1** — permission mode: Plan mode → Ask permissions → Auto-accept edits. Works mid-game too.
 - **L1 + R2** — brake: interrupt Claude while it's working.
