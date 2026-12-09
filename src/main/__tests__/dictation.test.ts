@@ -10,6 +10,8 @@ describe('dictation', () => {
   });
   it('works through only as much as was said, all of it when long', () => {
     expect(audioContext(3)).toBe(768);
+    expect(audioContext(3, true)).toBe(512);
+    expect(audioContext(12, true)).toBe(audioContext(12));
     expect(audioContext(20)).toBeGreaterThanOrEqual(1150);
     expect(audioContext(24)).toBeLessThanOrEqual(1500);
     expect(audioContext(40)).toBe(0);

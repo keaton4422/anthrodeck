@@ -1186,8 +1186,8 @@ export default function App() {
       {/* The one bar, along the bottom (components/StatusBar.tsx). */}
       {boot && homeUp && <StartUp key={boot.id} sessions={roster.sessions} ready={roster.ready} sleptMs={boot.sleptMs} sound={sound} haptics={haptics} onDone={endBoot} />}
       <StatusBar
-        isListening={dictationListening}
-        isTranscribing={transcribing}
+        isListening={!rcOpen && dictationListening}   /* a session's page says so itself, over its box */
+        isTranscribing={!rcOpen && transcribing}
         isStreaming={isStreaming}
         engineReady={engineReady}
         projectPath={projectPath}

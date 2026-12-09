@@ -1081,7 +1081,7 @@ export class ClaudePage {
     void this.view?.webContents.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adTyping = ${on}` }]).catch(() => {});
     if (this.space) this.place(this.space);
     this.deps.onTypingChanged?.(on);
-    if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 150);
+    if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 60);
   }
 
   // Stepping aside for a card or menu the interface draws where the page is, and back.
