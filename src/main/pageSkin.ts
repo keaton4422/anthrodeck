@@ -43,6 +43,10 @@ export const SKIN_CSS = `
   ${S} [data-testid="epitaxy-cds-model-selector"], ${S} [data-testid="epitaxy-cds-model-selector"] ~ *, ${S} .epitaxy-prompt [class*="auto-cols"] { opacity: 0.72; }
 
   ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }
+  /* Question cards: across the page, short enough to see the question with its options, and without the keyboard's shortcuts. */
+  ${S} .epitaxy-question-card { max-width: none !important; }
+  ${S} .epitaxy-question-card [data-question-answer] { padding-block: 7px !important; }
+  ${S} [data-approval-card-root] [data-cds="Shortcut"] { display: none !important; }
   ${S} [data-testid="code-working-line"] { color: #52A77C !important; }
 `;
 

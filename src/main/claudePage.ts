@@ -240,7 +240,9 @@ export const pickEnvJs = (env: string) => `(async () => {
 })()`;
 const FOCUS_BOX_JS = `(() => {
   const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter((e) => e.offsetParent);
-  const box = boxes[boxes.length - 1];
+  // Typing an answer of their own on a question card: that field, not the message box.
+  const own = boxes.find((e) => e === document.activeElement && e.closest('[data-approval-card-root]'));
+  const box = own || boxes[boxes.length - 1];
   if (box) { box.focus(); box.scrollIntoView({ block: 'nearest' }); }
   return !!box;
 })()`;
@@ -276,6 +278,11 @@ export const PAD_JS = `(() => {
   window.addEventListener('focus', () => { if (away) { away = false; tell('typed'); } });
   const CONTROL = 'button, a[href], [role=button], [role=option], [role^=menuitem], [role=radio], [role=checkbox], [role=tab], [role=switch], input:not([type=hidden]), select, textarea, [contenteditable="true"], summary';
   const BOX = 'textarea, [contenteditable="true"], input:not([type=hidden]):not([type=checkbox]):not([type=radio])';
+  const CHIP = '[data-testid="next-step-chip"]';
+  const ANSWER = '[data-testid="next-step-chip"], [data-question-answer], [role=radio], [role=checkbox]';
+  // A question card: its options, and the button that goes on to the next question or submits.
+  const cardOf = (e) => e.closest('[data-approval-card-root]');
+  const onward = (card) => card && [...card.querySelectorAll('button')].find((b) => /^(Submit|Next)\\b/.test(label(b)));
   const label = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().split('\\n')[0];
   const usable = (e) => {
     // Nor what AnthroDeck's look puts out of sight (main/pageSkin.ts): the header and its buttons.
@@ -285,17 +292,19 @@ export const PAD_JS = `(() => {
       && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
   };
   const openMenu = () => [...document.querySelectorAll('[role=menu], [role=listbox], [role=dialog]')].find((m) => m.offsetParent && usable(m));
+  // A question card's options all count, also the ones scrolled out of sight: the ring brings them in.
+  const option = (e) => e.matches('[data-question-answer]') && !e.disabled && !!cardOf(e) && e.offsetHeight > 6;
   // What the ring can go to: an open menu's items; else the controls around the conversation (the
   // box and its buttons, an approval or a question to answer), not the ones inside it (copy
   // buttons, file links), which the pad would otherwise hop through on its way down, nor the page's
   // header. Not a control inside another one either, which pressing the outer one covers.
   const controls = () => {
     const menu = openMenu();
-    const all = [...(menu || document).querySelectorAll(CONTROL)].filter((e) => usable(e) && !(e.parentElement && e.parentElement.closest(CONTROL)));
+    const all = [...(menu || document).querySelectorAll(CONTROL)].filter((e) => (usable(e) || option(e)) && !(e.parentElement && e.parentElement.closest(CONTROL)));
     if (menu) return all;
     const pane = document.querySelector('[data-testid="pane-scroller"]');
     const top = pane ? pane.getBoundingClientRect().top + 4 : 0;
-    return all.filter((e) => !e.closest('[data-testid="transcript-rows"]') && e.getBoundingClientRect().top >= top);
+    return all.filter((e) => option(e) || (!e.closest('[data-testid="transcript-rows"]') && e.getBoundingClientRect().top >= top));
   };
   const light = (e) => {
     if (lit === e) return;
@@ -303,8 +312,11 @@ export const PAD_JS = `(() => {
     lit = e;
     if (e) {
       e.__adOutline = e.style.outline; e.__adOffset = e.style.outlineOffset;
-      e.style.outline = '3px solid #CC785C'; e.style.outlineOffset = '2px';
+      e.style.outline = '3px solid #CC785C'; e.style.outlineOffset = option(e) ? '-3px' : '2px';
       e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // The first option: the question above it too.
+      const card = option(e) && cardOf(e);
+      if (card && card.querySelector('[data-question-answer]') === e && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
       // Focus too (not the box): a controller sending keys then presses it with Enter, and the
       // arrow keys stop recalling old messages in the box.
       if (!e.matches(BOX)) { try { e.focus({ preventScroll: true }); } catch {} }
@@ -320,10 +332,22 @@ export const PAD_JS = `(() => {
     const vertical = dir === 'up' || dir === 'down';
     const all = controls();
     const on = lit && lit.isConnected && all.includes(lit);
-    if (vertical && !on && !openMenu()) { light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
+    const asked = openMenu() ? [] : all.filter((e) => e.matches(ANSWER));
+    if (vertical && !on && !openMenu() && !asked.some(cardOf)) { light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
     const from = on ? centre(lit)
       : vertical ? { x: innerWidth / 2, y: dir === 'up' ? innerHeight : 0 }
         : { x: dir === 'left' ? innerWidth : 0, y: innerHeight - 40 };
+    // Claude's question comes first: left or right from nowhere, and up or down towards it, go to its
+    // first answer, not to whatever is nearest (the model, the microphone, the card's close button).
+    if (asked.length && !(on && asked.includes(lit))) {
+      const y = centre(asked[0]).y;
+      if (!on || (dir === 'up' && y < from.y - 4) || (dir === 'down' && y > from.y + 4)) { light(asked[0]); return; }
+    }
+    // Down from a card's last option: Submit (or Next), not Skip beside it.
+    if (dir === 'down' && on && asked.includes(lit) && cardOf(lit) && !asked.some((e) => centre(e).y > from.y + 4)) {
+      const go = onward(cardOf(lit));
+      if (go && !go.disabled) { light(go); return; }
+    }
     let best = null, score = Infinity;
     for (const e of all) {
       if (e === lit) continue;
@@ -359,16 +383,12 @@ export const PAD_JS = `(() => {
     if (openMenu() || (lit && lit.isConnected)) return;
     if (dir === 'down') tell('bottom'); else if (dir === 'up') tell('scroll:-240');
   };
-  const press = () => {
-    // Words in the box: A sends them. An empty one: A starts typing.
-    if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
-    if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell('X'); return; }
-    const e = lit;
-    // An answer claude.ai offers: it sends some itself and only puts others in the box, when it gets
-    // to it. Send what it put there, as the pilot meant by pressing it: once the words have stopped
-    // changing, and also when they were there already from a press before. Not if the pilot has
-    // done something else since (talking, typing, another button): those words are theirs.
-    const before = boxText(), chip = e.matches('[data-testid="next-step-chip"]');
+  // An answer claude.ai offers: it sends some itself and only puts others in the box, when it gets
+  // to it. Send what it put there, as the pilot meant by pressing it: once the words have stopped
+  // changing, and also when they were there already from a press before. Not if the pilot has
+  // done something else since (talking, typing, another button): those words are theirs.
+  const sendWhatItPuts = (e) => {
+    const before = boxText(), chip = e.matches(CHIP);
     const says = label(e).replace(/(\\.\\.\\.|…)$/, '').trim();
     const mine = ++acts;
     let was = null, looks = 0;
@@ -379,8 +399,61 @@ export const PAD_JS = `(() => {
       was = now;
       if (++looks < (chip ? 25 : 4)) setTimeout(filled, 100);
     };
-    e.click();
     setTimeout(filled, 150);
+  };
+  // A tap, a trackpad's click and a controller sending Enter press an answer too, without press().
+  window.addEventListener('click', (e) => {
+    const chip = e.target && e.target.closest && e.target.closest(CHIP);
+    if (chip) sendWhatItPuts(chip);
+  }, true);
+  // On from a question: the ring goes to the next one's first option, or away with the card.
+  const follow = (question) => {
+    let looks = 0;
+    const look = () => {
+      const next = [...document.querySelectorAll('[data-question-answer]')].find(option);
+      if (!next) light(null);
+      else if (cardOf(next) && cardOf(next).getAttribute('aria-label') !== question) { light(next); return; }
+      if (++looks < 15) setTimeout(look, 100);
+    };
+    setTimeout(look, 100);
+  };
+  // An option on a question card, which claude.ai only marks until Submit is pressed. One to pick (a
+  // round mark): it's picked and sent, or on to the next question. Several to pick (square ones): it's
+  // ticked. "Other": the pilot types it, and A again sends it.
+  const answer = (e) => {
+    const card = cardOf(e), question = card.getAttribute('aria-label');
+    const picked = () => e.getAttribute('aria-pressed') === 'true';
+    const mine = ++acts;
+    const on = () => { const go = onward(card); if (go && !go.disabled) { go.click(); follow(question); return true; } return false; };
+    if (e.getAttribute('aria-label') === 'Other') {
+      const field = () => [...card.querySelectorAll('textarea, input:not([type=hidden])')].find(usable);
+      if (picked() && field() && field().value.trim()) { on(); return; }
+      if (!picked()) e.click();
+      setTimeout(() => { const f = field(); if (f && mine === acts) { f.focus(); tell('type'); } }, 150);
+      return;
+    }
+    const one = !!e.querySelector(':scope > span[aria-hidden="true"].rounded-full');
+    if (!one || !picked()) e.click();
+    if (!one) return;
+    let looks = 0;
+    const look = () => {
+      if (mine !== acts || !e.isConnected || card.getAttribute('aria-label') !== question) return;
+      if (picked() && on()) return;
+      if (++looks < 10) setTimeout(look, 100);
+    };
+    setTimeout(look, 150);   // long enough to see which one was picked
+  };
+  const press = () => {
+    // Words in the box: A sends them. An empty one: A starts typing.
+    if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
+    if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell(lit === box() ? 'X' : 'type'); return; }
+    const e = lit;
+    if (e.matches('[data-question-answer]') && cardOf(e)) { answer(e); return; }
+    if (cardOf(e) && e === onward(cardOf(e))) { e.click(); follow(cardOf(e).getAttribute('aria-label')); return; }
+    // Answers are sent however they're pressed (the click listener below); so is anything else that
+    // puts words in the box.
+    if (!e.matches(CHIP)) sendWhatItPuts(e);
+    e.click();
     // A menu it opened: the ring goes into it on the next press.
     setTimeout(() => { if (!e.isConnected) light(null); }, 300);
   };
@@ -434,12 +507,12 @@ export const PAD_JS = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | 'typed' | 'enter' | 'bottom' | { scroll: number } | { talk: boolean };
+export type PadPress = 'A' | 'B' | 'X' | 'type' | 'typed' | 'enter' | 'bottom' | { scroll: number } | { talk: boolean };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
-  if (what === 'A' || what === 'B' || what === 'X' || what === 'typed' || what === 'enter' || what === 'bottom') return what;
+  if (what === 'A' || what === 'B' || what === 'X' || what === 'type' || what === 'typed' || what === 'enter' || what === 'bottom') return what;
   if (what === 'talk:1' || what === 'talk:0') return { talk: what === 'talk:1' };
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
@@ -575,6 +648,7 @@ export class ClaudePage {
         }).catch(() => {});
         return;
       }
+      if (p === 'type') { this.setTyping(true); this.deps.onTyping?.(); return; }   // the cursor's already in a field of the page's
       if (p === 'B') this.deps.onClose();
       else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
       else if ('scroll' in p) this.scroll(p.scroll);
