@@ -25,9 +25,9 @@ const dropBoot = () => {
   bootDropped = true;
   const boot = document.getElementById('boot');
   if (!boot) return;
-  boot.style.transition = 'opacity 220ms ease-out';
+  boot.style.transition = 'opacity 120ms ease-out';   // onto the start-up's own dark: nothing to see change
   boot.style.opacity = '0';
-  setTimeout(() => boot.remove(), 240);
+  setTimeout(() => boot.remove(), 140);
 };
 requestAnimationFrame(dropBoot);
 setTimeout(dropBoot, 1000);
