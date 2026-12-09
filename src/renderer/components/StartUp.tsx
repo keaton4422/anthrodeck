@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RcSession } from '../types';
-import { away, boot, shake } from '../lib/startUp';
+import { away, boot, shake, SPLASH_MS } from '../lib/startUp';
 import { BARS, fitOut } from './blastDoor';
 import { Glyph } from './Glyph';
 
@@ -50,7 +50,8 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
   useEffect(() => {
     // Painted in the dark, and the clock starts once that's done.
     (window as unknown as { __doorsMs?: number }).__doorsMs = fitOut(doorL.current, doorR.current, collar.current, wheel.current);
-    const late = performance.now() - start.current;
+    // At a launch the splash is still up over this: the doors wait in the dark behind it until it goes.
+    const late = Math.max(performance.now() - start.current, sleptMs === null ? SPLASH_MS + 60 - start.current : 0);
     start.current += late;
     if (readyAt.current !== null) readyAt.current = Math.max(0, readyAt.current - late);
     let raf = 0, over = false, held = true;      // a button still down from waking the Deck isn't a press

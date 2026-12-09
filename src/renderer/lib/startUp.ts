@@ -1,5 +1,8 @@
 // The start-up's clock (components/StartUp.tsx): blast doors over Home. The lights strike, two locking bars
 // go back, and once the sessions are really in the lock wheel turns and the doors haul apart.
+// The launch splash (index.html: the logo and its loading bar) stays up at least this long from the page's
+// start, so it's seen to be loading and never flashes by; the doors' clock starts as it goes.
+export const SPLASH_MS = 1300;
 export const BAR_MS = [500, 850] as const;   // when each bar goes back
 export const LEAST_MS = 1200;      // the earliest the lock turns, when everything answers at once
 export const MOST_MS = 30_000;     // then open anyway: Home shows the last known sessions and says so
