@@ -956,7 +956,7 @@ export default function App() {
     // (Not on the live session screen: that session's mode is set where it runs.)
     // On a session's page L1 and R1 go to the session beside it (here while it loads; after, the page tells main).
     onL1Press: () => { if (rcOwnsPad) flipTab(-1); },
-    onR1Press: () => { if (rcOwnsPad) flipTab(1); else if (!modalActive && !liveOpen && !rcOpen) cycleMode(); },
+    onR1Press: () => { if (rcOwnsPad) flipTab(1); else if (!modalActive && !liveOpen && !rcOpen && (!showHome || cockpitOpen)) cycleMode(); }   /* Home has no session of the Deck's own to set it for */,
     onR2Press: (mod) => {
       if (!mod || cockpitOpen || !isStreaming) return;
       abort();
@@ -1192,7 +1192,7 @@ export default function App() {
         projectPath={projectPath}
         projectHostLabel={projectHost ? remoteTarget?.label ?? projectHost : null}
         mode={mode}
-        liveMode={rcOpen ? '' : liveShown ? liveChat.mode : undefined}
+        liveMode={rcOpen || (showHome && !liveShown && !cockpitOpen) ? '' : liveShown ? liveChat.mode : undefined}
         onCycleMode={cycleMode}
         hintsRef={setHintsSlot}
         battery={battery}

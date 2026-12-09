@@ -39,7 +39,11 @@ export const SKIN_CSS = `
   ${S} .epitaxy-prompt .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
   ${S} [data-composer-placeholder] > * { display: none !important; }
   ${S} [data-composer-placeholder] { font-size: 0 !important; }
-  ${S} [data-composer-placeholder]::before { content: 'Hold L2 to Talk, or Press X to Type'; font-size: 15px; line-height: 20px; color: #7d7872; }
+  ${S} [data-composer-placeholder]::before { content: var(--ad-hint, 'Hold L2 to Talk, or Press X to Type'); font-size: 15px; line-height: 20px; color: #7d7872; }
+  /* Anything claude.ai puts there besides its keyboard hints (a suggested message, say) shows as it is. */
+  ${S}[data-ad-own] [data-composer-placeholder] { font-size: 15px; }
+  ${S}[data-ad-own] [data-composer-placeholder] > * { display: revert !important; }
+  ${S}[data-ad-own] [data-composer-placeholder]::before { content: none; }
   ${S} [data-testid="epitaxy-cds-model-selector"], ${S} [data-testid="epitaxy-cds-model-selector"] ~ *, ${S} .epitaxy-prompt [class*="auto-cols"] { opacity: 0.72; }
 
   /* More of the conversation: the row under the box (model, permissions, usage) goes inside it, at its right
@@ -67,7 +71,11 @@ export const SKIN_CSS = `
 export const SKIN_JS = `(() => {
   if (window.__adSkin) return;
   window.__adSkin = true;
-  const dress = () => document.documentElement.classList.toggle('ad-skin', /\\/code\\/session_/.test(location.pathname));
+  const dress = () => {
+    document.documentElement.classList.toggle('ad-skin', /\\/code\\/session_/.test(location.pathname));
+    const p = document.querySelector('[data-composer-placeholder]'), says = p ? p.textContent.trim() : '';
+    document.documentElement.toggleAttribute('data-ad-own', !!says && !/^type \\/|ctrl|⌘|to queue|for commands/i.test(says));
+  };
   new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   setInterval(dress, 500);
   dress();

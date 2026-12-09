@@ -264,7 +264,7 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0;
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', hint = '';
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
@@ -307,7 +307,25 @@ export const PAD_JS = `(() => {
     const top = pane ? pane.getBoundingClientRect().top + 4 : 0;
     return all.filter((e) => option(e) || (!e.closest('[data-testid="transcript-rows"]') && e.getBoundingClientRect().top >= top));
   };
+  // Claude's suggested answers: the first is ringed by itself when they come up in sight, so A sends it
+  // at once, and the box says so. That ring (auto) keeps out of the way: up and down still scroll, words
+  // in the box go first, and it's not for a press already on its way when it came up.
+  const SOON = 700;
+  const offer = (t) => {
+    const chips = [...document.querySelectorAll(CHIP)].filter(usable);
+    const key = location.pathname + chips.map(label).join('|');
+    if (chips.length && key !== offered && !(lit && lit.isConnected) && !boxText() && !held.talk && !window.__adTyping && !openMenu() && !approval()) {
+      offered = key; light(chips[0]); auto = true; autoAt = t;
+    }
+    const says = lit && lit.isConnected && lit.matches(CHIP) && usable(lit) && !boxText() ? label(lit) : '';
+    if (says !== hint) {
+      hint = says;
+      const st = document.documentElement.style;
+      if (says) st.setProperty('--ad-hint', '"A Sends \u201c' + says.replace(/["\\\\]/g, '') + '\u201d, L2 to Talk, X to Type"'); else st.removeProperty('--ad-hint');
+    }
+  };
   const light = (e) => {
+    auto = false;
     if (lit === e) return;
     if (lit) { lit.style.outline = lit.__adOutline || ''; lit.style.outlineOffset = lit.__adOffset || ''; }
     lit = e;
@@ -334,7 +352,7 @@ export const PAD_JS = `(() => {
     const all = controls();
     const on = lit && lit.isConnected && all.includes(lit);
     const asked = openMenu() ? [] : all.filter((e) => e.matches(ANSWER));
-    if (vertical && !on && !openMenu() && !asked.some(cardOf)) { light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
+    if (vertical && (!on || auto) && !openMenu() && !asked.some(cardOf)) { if (!auto) light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
     const from = on ? centre(lit)
       : vertical ? { x: innerWidth / 2, y: dir === 'up' ? innerHeight : 0 }
         : { x: dir === 'left' ? innerWidth : 0, y: innerHeight - 40 };
@@ -381,7 +399,7 @@ export const PAD_JS = `(() => {
   };
   // Held: down goes to the latest message, up keeps scrolling; on a ringed control, neither.
   const holding = (dir) => {
-    if (openMenu() || (lit && lit.isConnected)) return;
+    if (openMenu() || (lit && lit.isConnected && !auto)) return;
     if (dir === 'down') tell('bottom'); else if (dir === 'up') tell('scroll:-240');
   };
   // An answer claude.ai offers: it sends some itself and only puts others in the box, when it gets
@@ -445,8 +463,9 @@ export const PAD_JS = `(() => {
     setTimeout(look, 150);   // long enough to see which one was picked
   };
   const press = () => {
+    if (auto && lit && lit.isConnected && !boxText() && usable(lit) && performance.now() - autoAt < SOON) return;
     // Words in the box: A sends them. An empty one: A starts typing.
-    if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
+    if (!lit || !lit.isConnected || (auto && (boxText() || !usable(lit)))) { light(null); if (boxText()) send(); else tell('A'); return; }
     if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell(lit === box() ? 'X' : 'type'); return; }
     const e = lit;
     if (e.matches('[data-question-answer]') && cardOf(e)) { answer(e); return; }
@@ -470,7 +489,9 @@ export const PAD_JS = `(() => {
       if (deny && deny !== denied) light(deny);
       denied = deny || null;
       if (lit && !lit.isConnected) light(null);
+      offer(t);
     }
+    if (has && !had) autoAt = t;   // just come to this page: the same goes for a ring that was waiting
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [4, 'L1'], [5, 'R1'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
@@ -492,7 +513,7 @@ export const PAD_JS = `(() => {
       }
       // L2 held: talk. The trigger is analog; past half way counts.
       const talk = (pad.buttons[6]?.value ?? 0) > 0.5;
-      if (talk && !held.talk) acts++;
+      if (talk && !held.talk) { acts++; if (had) light(null); }
       if (talk !== !!held.talk && had) tell(talk ? 'talk:1' : 'talk:0');
       if (had) held.talk = talk;
       const y = pad.axes[3] ?? 0;
@@ -1015,6 +1036,7 @@ export class ClaudePage {
   setTyping(on: boolean): void {
     if (this.typing === on) return;
     this.typing = on;
+    void this.view?.webContents.executeJavaScriptInIsolatedWorld(PAD_WORLD, [{ code: `window.__adTyping = ${on}` }]).catch(() => {});
     if (this.space) this.place(this.space);
     this.deps.onTypingChanged?.(on);
     if (on) setTimeout(() => { void this.view?.webContents.executeJavaScript(FOCUS_BOX_JS).catch(() => {}); }, 150);
