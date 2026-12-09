@@ -261,11 +261,12 @@ export const PAD_MARK = '__anthrodeck_pad:';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null;
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0;
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
   document.addEventListener('keydown', (e) => {
+    if (e.isTrusted && e.key.length === 1) acts++;
     if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches(BOXES)) setTimeout(() => tell('typed'), 80);
   }, true);
   document.addEventListener('focusout', (e) => { if (e.target && e.target.matches && e.target.matches(BOXES)) tell('typed'); }, true);
@@ -342,15 +343,14 @@ export const PAD_JS = `(() => {
   // while Claude works), tried again while it wakes up; else Enter, which main presses.
   const send = () => {
     const text = boxText();
-    let tries = 0;
+    let tries = 0, clicks = 0;
     const go = () => {
       if (!text || boxText() !== text) { if (text) tell('typed'); return; }
       const b = [...document.querySelectorAll('[data-testid="code-prompt-send-cell"] button, button[aria-label="Send message"], button[aria-label="Send"]')]
         .find((x) => usable(x) && !/stop|interrupt|cancel|voice|dictat|record/i.test((x.getAttribute('aria-label') || '') + ' ' + label(x)));
-      if (tries === 4) { tell('enter'); return; }
-      if (b && tries < 2) b.click();
-      tries++;
-      setTimeout(go, 250);
+      // Twice at most, then Enter, twice at most: each only while the same words are still there.
+      if (b && clicks < 2) { clicks++; b.click(); } else if (tries === 5 || tries === 10) tell('enter');
+      if (++tries <= 11) setTimeout(go, 250);
     };
     go();
   };
@@ -364,14 +364,23 @@ export const PAD_JS = `(() => {
     if (!lit || !lit.isConnected) { light(null); if (boxText()) send(); else tell('A'); return; }
     if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell('X'); return; }
     const e = lit;
-    // A prompt button that only fills the box (claude.ai's suggestions): send what it put there,
-    // as the pilot meant by pressing it.
-    const before = boxText();
+    // An answer claude.ai offers: it sends some itself and only puts others in the box, when it gets
+    // to it. Send what it put there, as the pilot meant by pressing it: once the words have stopped
+    // changing, and also when they were there already from a press before. Not if the pilot has
+    // done something else since (talking, typing, another button): those words are theirs.
+    const before = boxText(), chip = e.matches('[data-testid="next-step-chip"]');
+    const says = label(e).replace(/(\\.\\.\\.|…)$/, '').trim();
+    const mine = ++acts;
+    let was = null, looks = 0;
+    const filled = () => {
+      if (mine !== acts || held.talk) return;
+      const now = boxText();
+      if (now && now === was && (now !== before || (chip && says && now.includes(says)))) { send(); return; }
+      was = now;
+      if (++looks < (chip ? 25 : 4)) setTimeout(filled, 100);
+    };
     e.click();
-    setTimeout(() => {
-      const after = boxText();
-      if (after && after !== before) send();
-    }, 300);
+    setTimeout(filled, 150);
     // A menu it opened: the ring goes into it on the next press.
     setTimeout(() => { if (!e.isConnected) light(null); }, 300);
   };
@@ -393,6 +402,7 @@ export const PAD_JS = `(() => {
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
         const down = !!pad.buttons[i]?.pressed;
         if (down && !held[i] && had) {
+          if (i < 3) acts++;
           const menu = name === 'B' && openMenu();
           if (menu) { menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); light(null); }
           else if (name === 'A') press();
@@ -408,6 +418,7 @@ export const PAD_JS = `(() => {
       }
       // L2 held: talk. The trigger is analog; past half way counts.
       const talk = (pad.buttons[6]?.value ?? 0) > 0.5;
+      if (talk && !held.talk) acts++;
       if (talk !== !!held.talk && had) tell(talk ? 'talk:1' : 'talk:0');
       if (had) held.talk = talk;
       const y = pad.axes[3] ?? 0;
