@@ -10,6 +10,7 @@ export interface RcSession {
   ref: string;            // Remote Control's short id, "fa1763"
   name: string;
   status: 'needs' | 'busy' | 'idle' | 'offline';   // needs: stopped on an approval or a question
+  there?: boolean;        // needs the pilot on the computer it runs on: the Deck can't answer it
   done?: boolean;         // finished since the pilot last opened it
   said?: string | null;   // its last reply, when the AnthroDeck plugin on its computer sent one
 }
@@ -33,6 +34,12 @@ export function parseRcSessions(listing: string): RcSession[] {
   return out.map((s, i) => [s, i] as const).sort((a, b) => rank[a[0].status] - rank[b[0].status] || a[1] - b[1]).map(([s]) => s);
 }
 
+// The listing, with the sessions seen to be waiting on their own computer as needing the pilot.
+export function withThere(list: RcSession[], there: ReadonlySet<string>): RcSession[] {
+  const out = list.map((s) => (s.status === 'busy' && there.has(s.ref) ? { ...s, status: 'needs' as const, there: true } : s));
+  return [...out.filter((s) => s.status === 'needs'), ...out.filter((s) => s.status !== 'needs')];
+}
+
 // What changed between two listings that the pilot should hear about: sessions now waiting on them,
 // then ones that finished. The first listing is where things stand, not news.
 export interface RcNews { ref: string; why: string }
@@ -40,7 +47,7 @@ export function rcNews(before: RcSession[] | null, now: RcSession[]): RcNews[] {
   if (!before) return [];
   const was = new Map(before.map((s) => [s.ref, s.status]));
   return [
-    ...now.filter((s) => s.status === 'needs' && was.get(s.ref) !== 'needs').map((s) => ({ ref: s.ref, why: `${s.name} needs you` })),
+    ...now.filter((s) => s.status === 'needs' && was.get(s.ref) !== 'needs').map((s) => ({ ref: s.ref, why: `${s.name} needs you${s.there ? ' on its computer' : ''}` })),
     ...now.filter((s) => s.status === 'idle' && was.get(s.ref) === 'busy').map((s) => ({ ref: s.ref, why: `${s.name} finished` })),
   ];
 }

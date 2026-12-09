@@ -12,7 +12,7 @@ import { activeCols, IDLE_COLS } from '../lib/briefing';
 // it is made up: where nothing is known yet, it says so.
 
 export type Op = 'needs' | 'working' | 'turn' | 'idle' | 'here';
-export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null }
+export interface Objective { key: string; name: string; op: Op; line: string | null; meta: string | null; track?: Track; look?: SessionLook | null; there?: boolean }
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const TONE: Record<Op, string> = { ...STATUS, here: STATUS.turn };
@@ -117,7 +117,7 @@ function Tile({ o, focused, roomy, onClick }: { o: Objective; focused: boolean; 
     }}>
       <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: tone, transition: 'background 0.5s', animation: o.op === 'needs' ? 'ad-wait 1.6s ease-in-out infinite' : undefined }} />
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: tone }}>
-        {WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
+        {o.there ? 'On Your Computer' : WORD[o.op]}<span style={{ color: C.dim, fontWeight: 500 }}>{when(o)}</span>
         {p && <span style={{ marginLeft: 'auto', color: C.text }}>{p.done} of {p.of}</span>}
       </span>
       <span style={{ fontSize: roomy ? 20 : 17, fontWeight: 700, lineHeight: 1.22, flexShrink: 0, display: '-webkit-box', WebkitLineClamp: roomy ? 2 : 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{o.name}</span>
@@ -183,6 +183,11 @@ function Readout({ o }: { o: Objective }) {
         {/* Keeps its line when there's nothing on it, so the rest doesn't move. */}
         <div style={{ fontFamily: MONO, fontSize: 13.5, height: 20, marginTop: 5, color: STATUS.working, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.op === 'working' ? l?.doing : ''}</div>
       </div>
+      {o.there && (
+        <div style={{ flexShrink: 0, padding: '12px 14px', borderRadius: 9, background: `${STATUS.needs}14`, border: `1px solid ${STATUS.needs}55`, fontSize: 16, color: C.text, lineHeight: 1.4 }}>
+          Needs you on the computer it runs on. This request can only be answered there.
+        </div>
+      )}
       {l?.question && (
         <div style={{ flexShrink: 0, padding: '12px 14px', borderRadius: 9, background: `${STATUS.needs}14`, border: `1px solid ${STATUS.needs}55` }}>
           <div style={{ fontSize: 17, fontWeight: 600, color: C.text, lineHeight: 1.35, ...lines(3) }}>{l.question}</div>

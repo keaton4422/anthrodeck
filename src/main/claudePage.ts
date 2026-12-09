@@ -10,7 +10,7 @@
 import { BrowserWindow, WebContentsView, session, type Rectangle, type WebContents } from 'electron';
 import { runLogin, type Login } from './claudeLogin';
 import { SKIN_CSS, SKIN_JS } from './pageSkin';
-import { parseLook, type RawLook, type SessionLook } from './sessionLook';
+import { asksThere, parseLook, type RawLook, type SessionLook } from './sessionLook';
 
 export const CLAUDE_CODE_URL = 'https://claude.ai/code';
 export const SIGN_IN_URL = 'https://claude.ai/login';
@@ -198,6 +198,17 @@ const LOOK_JS = `(() => {
     doing: ${DOING_JS}, asked: asked.slice(0, 600), said: said.map((t) => t.slice(0, 900)), tail: tail ? tail.innerText.slice(0, 4000) : '',
     chips: [...document.querySelectorAll('[data-testid="next-step-chip"]')].map((b) => clean(b.innerText)).filter(Boolean),
   };
+})()`;
+// The last step under way in a session (its name shimmers while it runs), and how many rows came before it.
+const STEP_JS = `(() => {
+  const root = document.querySelector('[data-testid="transcript-rows"]');
+  const on = root ? [...root.querySelectorAll('[data-cds="ShimmerText"][data-shimmering="true"]')] : [];
+  const last = on[on.length - 1];
+  if (!last) return '';
+  const own = last.cloneNode(true);
+  own.querySelectorAll('[data-cds-shimmer-clone]').forEach((e) => e.remove());
+  const row = last.closest('[data-item-key]');
+  return (row ? row.dataset.itemKey : '') + '|' + on.length + '|' + own.textContent.replace(/\\s+/g, ' ').trim().slice(0, 160);
 })()`;
 // claude.ai's new-session page: the folders computers offer over Remote Control (`claude
 // remote-control` in a folder), and picking one of them there.
@@ -939,6 +950,27 @@ export class ClaudePage {
   }
 
   // How each session whose page is loaded (current or kept) is going right now.
+  // The sessions, of the pages loaded, that are waiting on the computer they run on (asksThere). The page says so itself.
+  private steps = new Map<string, { step: string; since: number }>();
+  async waitingThere(): Promise<string[]> {
+    const pages: [string, WebContentsView][] = [...this.parked.entries()];
+    if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);
+    for (const ref of this.steps.keys()) if (!pages.some(([r]) => r === ref)) this.steps.delete(ref);
+    const out: string[] = [];
+    await Promise.all(pages.map(async ([ref, v]) => {
+      const wc = v.webContents;
+      if (wc.isDestroyed() || !this.settled.has(wc)) return;
+      const step: unknown = await wc.executeJavaScript(STEP_JS).catch(() => '');
+      if (typeof step !== 'string' || !step) this.steps.delete(ref);
+      else if (this.steps.get(ref)?.step !== step) this.steps.set(ref, { step, since: Date.now() });
+      const s = this.steps.get(ref);
+      const there = !!s && asksThere(s.step.split('|').slice(2).join('|'), Date.now() - s.since);
+      if (there) out.push(ref);
+      if (!wc.isDestroyed()) void wc.executeJavaScript(`document.documentElement.toggleAttribute('data-ad-there', ${there})`).catch(() => {});
+    }));
+    return out;
+  }
+
   async looks(): Promise<Record<string, SessionLook>> {
     const pages: [string, WebContentsView][] = [...this.parked.entries()];
     if (this.viewRef && this.view) pages.push([this.viewRef, this.view]);

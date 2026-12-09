@@ -357,7 +357,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
     if (item.kind === 'rc') {
       const r = item.session;
       const busy = r.status === 'busy';
-      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null }];
+      return [{ key: `rc-${r.ref}`, name: r.name, op: r.status === 'needs' ? 'needs' : busy ? 'working' : theirTurn(r) ? 'turn' : 'idle', line: r.said || trackOf(r.ref)?.said || null, meta: null, track: trackOf(r.ref), look: looks[r.ref] ?? null, there: r.there }];
     }
     if (item.kind === 'live') {
       const l = item.entry.session;
@@ -397,7 +397,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
               return (
                 <Row key={`rc-${item.session.ref}`} focused={focused} accent={asks} quiet={!busy && !asks && !theirTurn(item.session)} index={i} onClick={go}>
                   <Kicker color={asks ? STATUS.needs : busy ? STATUS.working : theirTurn(item.session) ? STATUS.turn : C.faint} pulse={busy || asks}>
-                    {asks ? 'Needs You' : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
+                    {asks ? (item.session.there ? 'Needs You on Your Computer' : 'Needs You') : busy ? 'Working' : item.session.done ? 'Finished' : theirTurn(item.session) ? 'Your Turn' : 'Idle'}
                     {(() => {
                       const t = trackOf(item.session.ref);
                       const at = t && (busy ? t.busySince : lastBusyAt(t));
@@ -573,7 +573,7 @@ const Home = forwardRef<HomeNav, Props>(function Home(
           <BarHint b="B" label={shownProject ? 'All Projects' : 'Close'} onPress={() => nav.back()} />
           {remote && !shownProject && <BarHint label={`◀ ▶ ${machine === 'local' ? `Projects on ${remote.label}` : 'Projects on This Deck'}`} />}
         </> : <>
-          <BarHint b="A" label={view === 'briefing' ? VERB[objectives[sel]?.op ?? 'here'] : 'Open'} onPress={() => nav.activate()} />
+          <BarHint b="A" label={view === 'briefing' ? (objectives[sel]?.there ? 'Open' : VERB[objectives[sel]?.op ?? 'here']) : 'Open'} onPress={() => nav.activate()} />
           <BarHint b="Y" label="New Session" onPress={() => nav.newSession()} />
           {current && <BarHint b="B" label="Back to Session" onPress={onContinue} />}
           <BarHint b="X" label="Games" onPress={onGames} />

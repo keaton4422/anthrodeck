@@ -283,6 +283,14 @@ ipcMain.on('claude:prewarm', (_, refs: unknown) => {
   if (want[0] && want[0] !== store.get('nextPage')) store.set('nextPage', want[0]);
   void page()?.prewarm(want);
 });
+// Sessions waiting on their own computer, seen on their pages: Remote Control's list only has them as working.
+let there = '';
+setInterval(() => {
+  void claudePage?.waitingThere().then((refs) => {
+    const now = [...refs].sort().join(' ');
+    if (now !== there) { there = now; liveEvents.emit('there', refs); }
+  }).catch(() => {});
+}, 4000);
 ipcMain.handle('claude:looks', () => claudePage?.looks() ?? {});
 // Tapped below the page while it sat above the keyboard: the keyboard is gone (it would have taken the tap).
 ipcMain.on('claude:typing-done', () => claudePage?.setTyping(false));
