@@ -36,17 +36,17 @@ interface Props {
   over: string;         // the line above it
   steps: string[];      // what it's doing, in order
   stage?: number;       // how far it really is: step n is under way once stage n is reached (3: ready)
+  hold?: number;        // wait this long (ms) before closing, for a page that may be there at once
   leaving?: boolean;    // ready: the visor opens and the page takes its place
 }
 
-export function SuitUp({ title, over, steps, stage, leaving = stage === 3 }: Props) {
+export function SuitUp({ title, over, steps, stage, hold = 0, leaving = stage === 3 }: Props) {
   const [on, setOn] = useState(false);
   const [timed, setTimed] = useState(0);        // with no stage to go by, the steps go by the clock
   useEffect(() => {
-    let b = 0;
-    const a = requestAnimationFrame(() => { b = requestAnimationFrame(() => setOn(true)); });
-    return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); };
-  }, []);
+    const t = window.setTimeout(() => setOn(true), Math.max(40, hold));   // after its first frame, so it moves in
+    return () => window.clearTimeout(t);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (stage !== undefined || timed >= steps.length - 1) return undefined;
     const t = window.setTimeout(() => setTimed((n) => n + 1), 1100 + timed * 250);

@@ -241,6 +241,7 @@ function page(): ClaudePage | null {
       onTyping: () => { if (openKeyboard()) claudePage?.setTyping(true); },
       onTypingChanged: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:typing', on); },
       onStage: (n) => { if (!win.isDestroyed()) win.webContents.send('claude:stage', n); },
+      onTab: (by) => { if (!win.isDestroyed()) win.webContents.send('claude:tab', by); },
       onTalk: (on) => { if (!win.isDestroyed()) win.webContents.send('claude:talk', on); },
     });
     win.on('closed', () => { claudePage = null; });
@@ -249,9 +250,9 @@ function page(): ClaudePage | null {
 }
 type Bounds = { x: number; y: number; width: number; height: number };
 const whole = (b: Bounds) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) });
-ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds) => {
+ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds, flip?: boolean) => {
   liveEvents.emit('seen', String(ref));
-  page()?.open(String(ref), String(name), whole(b));
+  page()?.open(String(ref), String(name), whole(b), !!flip);
 });
 // Claude Code's own sign-in on the same page (main/claudeLogin.ts).
 ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {

@@ -153,7 +153,8 @@ export class Settling {
 const FADE_READY_JS = `(() => { const s = document.documentElement.style; s.opacity = '0'; setTimeout(() => { s.opacity = ''; }, 1200); })()`;
 const FADE_IN_JS = `(() => { const e = document.documentElement; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); e.style.opacity = ''; })()`;
 const LEAVE_MS = 260;      // the loader's way out (SuitUp: the visor opening)
-const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the loader's line types out
+const HOLD_MS = 350;       // how long the helmet holds off when going from session to session (ClaudePage.tsx)
+const SWITCH_MS = 480;     // the least a switch to a page already loaded takes: the helmet closes before it opens
 // The transcript to its latest message, as claude.ai's own "Scroll to bottom" does.
 // Down to the latest: claude.ai's own "jump to latest", then the scroller's end, twice (its
 // transcript draws rows as they come into view, which can grow it once more).
@@ -472,7 +473,7 @@ export const PAD_JS = `(() => {
     }
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
-      for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
+      for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [4, 'L1'], [5, 'R1'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
         const down = !!pad.buttons[i]?.pressed;
         if (down && !held[i] && had) {
           if (i < 3) acts++;
@@ -507,12 +508,12 @@ export const PAD_JS = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
-export type PadPress = 'A' | 'B' | 'X' | 'type' | 'typed' | 'enter' | 'bottom' | { scroll: number } | { talk: boolean };
+export type PadPress = 'A' | 'B' | 'X' | 'L1' | 'R1' | 'type' | 'typed' | 'enter' | 'bottom' | { scroll: number } | { talk: boolean };
 
 export function padPress(message: string): PadPress | null {
   if (!message.startsWith(PAD_MARK)) return null;
   const what = message.slice(PAD_MARK.length);
-  if (what === 'A' || what === 'B' || what === 'X' || what === 'type' || what === 'typed' || what === 'enter' || what === 'bottom') return what;
+  if (what === 'A' || what === 'B' || what === 'X' || what === 'L1' || what === 'R1' || what === 'type' || what === 'typed' || what === 'enter' || what === 'bottom') return what;
   if (what === 'talk:1' || what === 'talk:0') return { talk: what === 'talk:1' };
   const m = /^scroll:(-?\d+)$/.exec(what);
   return m ? { scroll: Number(m[1]) } : null;
@@ -561,6 +562,7 @@ export interface ClaudePageDeps {
   onTyping?: () => void;                             // the cursor went in its box for the pilot (the keyboard)
   onTypingChanged?: (on: boolean) => void;           // the page drawn above the keyboard, or full height again
   onStage?: (stage: number) => void;                 // how far the page has got (Settling; 3: about to show)
+  onTab?: (by: number) => void;                      // L1 (-1) or R1 (1) on the page: the session beside it
   onTalk?: (on: boolean) => void;                    // L2 held (true) or let go on the page: dictation
 }
 
@@ -582,6 +584,8 @@ export class ClaudePage {
   private readyTimer: NodeJS.Timeout | null = null;
   private leaving = -1;      // the opening (`finding`) whose loader is on its way out
   private learnedAt = 0;
+  private flip = false;      // opened from the session beside it
+  private openedAt = 0;
   private typing = false;
   // The session the current page is on, and the pages of the last few left open in the background
   // (most recent last): going back to one shows it at once, already up to date.
@@ -649,6 +653,7 @@ export class ClaudePage {
         return;
       }
       if (p === 'type') { this.setTyping(true); this.deps.onTyping?.(); return; }   // the cursor's already in a field of the page's
+      if (p === 'L1' || p === 'R1') { this.deps.onTab?.(p === 'L1' ? -1 : 1); return; }
       if (p === 'B') this.deps.onClose();
       else if (p === 'A' || p === 'X') void this.focusBox().then((ok) => { if (ok) this.deps.onTyping?.(); });
       else if ('scroll' in p) this.scroll(p.scroll);
@@ -686,7 +691,10 @@ export class ClaudePage {
 
   // Show the page for a session (by its ref and name), or with no ref to sign in, where the
   // interface leaves room for it.
-  open(ref: string, name: string, space: Rectangle): void {
+  // `flip`: from the session beside it (L1, R1), so a page already loaded comes up with no loader.
+  open(ref: string, name: string, space: Rectangle, flip = false): void {
+    this.flip = flip;
+    this.openedAt = Date.now();
     const again = ref && this.viewRef === ref && this.view && !this.view.webContents.isDestroyed() ? this.view : undefined;
     // Being loaded ahead: that page, as far as it's got. Another one being loaded would only slow this
     // one down: it's dropped, or used for this if there's no other page to use.
@@ -714,7 +722,7 @@ export class ClaudePage {
       }
       void Promise.all([
         Promise.race([wc.executeJavaScript(TO_BOTTOM_JS).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]),
-        new Promise((r) => setTimeout(r, SWITCH_MS)),
+        new Promise((r) => setTimeout(r, flip ? 0 : SWITCH_MS)),
       ]).then(() => { if (finding === this.finding) this.reveal(); });
       return;
     }
@@ -1009,7 +1017,7 @@ export class ClaudePage {
     const finding = this.leaving = this.finding;
     this.deps.onStage?.(3);
     const within = (js: string) => Promise.race([wc.executeJavaScript(js).catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
-    void Promise.all([within(FADE_READY_JS), new Promise((r) => setTimeout(r, LEAVE_MS))]).then(() => {
+    void Promise.all([within(FADE_READY_JS), new Promise((r) => setTimeout(r, this.flip && Date.now() - this.openedAt < HOLD_MS ? 0 : LEAVE_MS))]).then(() => {
       if (finding !== this.finding) return;
       this.uncover();
       return within(FADE_IN_JS);

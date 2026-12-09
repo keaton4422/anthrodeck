@@ -220,7 +220,7 @@ declare global {
       sessionsList: (machine?: Machine) => Promise<PitWall>;
       activityGet: (machine: Machine, cwds: string[]) => Promise<{ projects: ProjectActivity[]; error: string | null }>;
       rcSessions: () => Promise<{ sessions: RcSession[]; fresh: boolean; error: string | null }>;
-      claudeOpen: (ref: string, name: string, bounds: Bounds) => Promise<void>;
+      claudeOpen: (ref: string, name: string, bounds: Bounds, flip?: boolean) => Promise<void>;
       claudeEngineSignIn: (bounds: Bounds) => Promise<void>;
       claudeEnvs: () => Promise<string[]>;
       claudeNewTask: (env: string, bounds: Bounds) => Promise<void>;
@@ -233,6 +233,7 @@ declare global {
       claudeInsert: (text: string) => Promise<boolean>;            // dictated words into the page's box
       onClaudeTalk: (cb: (on: boolean) => void) => () => void;     // L2 held / let go on the page
       claudeBottom: () => void;
+      onClaudeTab: (cb: (by: number) => void) => () => void;
       onClaudeStage: (cb: (stage: number) => void) => () => void;
       onClaudeTyping: (cb: (on: boolean) => void) => () => void;
       claudeShown: (shown: boolean) => void;

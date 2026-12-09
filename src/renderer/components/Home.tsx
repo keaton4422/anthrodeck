@@ -6,6 +6,7 @@ import { useLive } from '../hooks/useLive';
 import { createPortal } from 'react-dom';
 import { Glyph } from './Glyph';
 import { BarHint } from './StatusBar';
+import { active, theirTurn } from '../lib/tabs';
 import { C, folderName, liveSource } from '../lib/ui';
 import { HomeBriefing, type Objective } from './HomeBriefing';
 import { moveBrief } from '../lib/briefing';
@@ -46,8 +47,6 @@ const LANES = [
 // What A does on the briefing, by what the session is up to.
 const VERB = { needs: 'Answer', working: 'Watch', turn: 'Review', idle: 'Start Up', here: 'Open' } as const;
 
-// Finished, and the pilot's turn: seen finishing, or its reply came through the plugin.
-const theirTurn = (s: RcSession) => s.status === 'idle' && !!(s.done || s.said);
 function laneOf(item: Item): number {
   if (item.kind === 'live') return item.group === 'working' ? 1 : 2;
   if (item.kind === 'rc') return item.session.status === 'busy' ? 1 : item.session.status === 'needs' || theirTurn(item.session) ? 2 : 0;
@@ -102,7 +101,7 @@ const RC_RETRY_MS = 2000;    // while catching up, after a launch or a wake
 // The ones likeliest opened next, loaded ahead: waiting on the pilot, done (with a reply), then running.
 // With none of those, the first one: whichever is opened, it then goes to a claude.ai already running.
 function likeliest(all: RcSession[]): string[] {
-  const next = [...all.filter((x) => x.status === 'needs'), ...all.filter(theirTurn), ...all.filter((x) => x.status === 'busy')];
+  const next = active(all);
   return (next.length ? next : all.filter((x) => x.status !== 'offline').slice(0, 1)).map((x) => x.ref);
 }
 
