@@ -3,7 +3,7 @@ import type { ChatMessage, LiveEntry, LiveSession } from '../types';
 import type { OutgoingMessage } from '../hooks/useLiveSession';
 import { MessageBubble } from './MessageBubble';
 import { Glyph, withGlyphs } from './Glyph';
-import { C, folderName, liveSource } from '../lib/ui';
+import { C, folderName, liveSource, STATUS } from '../lib/ui';
 
 // The live session screen: a Claude Code session running on the remote computer right now (in the
 // Claude app, a terminal…), followed from the Deck. The conversation streams in as that session
@@ -80,8 +80,8 @@ export function LiveSessionView({ session, label, waiting, connected, entries, m
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  const badge = waiting ? { text: `NEEDS YOU · ${waiting}`, color: C.amber }
-    : busy ? { text: 'LIVE · WORKING', color: C.green } : { text: 'LIVE · IDLE', color: C.faint };
+  const badge = waiting ? { text: `NEEDS YOU · ${waiting}`, color: STATUS.needs }
+    : busy ? { text: 'LIVE · WORKING', color: STATUS.working } : { text: 'LIVE · IDLE', color: C.faint };
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

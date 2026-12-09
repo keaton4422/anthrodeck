@@ -13,6 +13,11 @@ export const C = {
   red: '#E05252',
 };
 
+// How a session is doing, everywhere it shows: green is the pilot's go (brighter when Claude asked
+// something), blue is Claude at work, grey is parked. No red, orange or yellow: a session waiting isn't
+// a warning. Those are for what's gone wrong.
+export const STATUS = { needs: '#6FDC9F', turn: '#52A77C', working: '#74A9E6', idle: '#7A7772' };
+
 export const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 // Where a live session on the remote computer runs, in Claude Desktop's words.

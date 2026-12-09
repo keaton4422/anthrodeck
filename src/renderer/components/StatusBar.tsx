@@ -1,3 +1,4 @@
+import { STATUS } from '../lib/ui';
 import React, { useState } from 'react';
 import { DriveMode } from '../types';
 import { DRIVE_MODE_LABELS, DRIVE_MODE_SHORT, SESSION_MODE_SHORT } from '../../main/engine/config';
@@ -90,7 +91,7 @@ export function StatusBar({
           ANTHRO<span style={{ color: '#CC785C' }}>DECK</span>
         </span>
         {/* Always there, so it fades in without moving the hints. */}
-        <Count n={(waiting?.needs ?? 0) + (waiting?.done ?? 0)} tone={waiting?.needs ? '#E0A040' : '#52A77C'} />
+        <Count n={(waiting?.needs ?? 0) + (waiting?.done ?? 0)} tone={waiting?.needs ? STATUS.needs : STATUS.turn} />
       </button>
 
       {/* The screen's hints (Home puts its legend here). */}
@@ -143,7 +144,7 @@ function Count({ n, tone }: { n: number; tone: string }) {
 
 // In the bar because it's the one place always in sight: a session's claude.ai page covers the rest.
 function BarAlert({ why, note, onOpen }: { why: string; note?: boolean; onOpen: () => void }) {
-  const tone = note ? '#8A8A8A' : / needs you$/.test(why) ? '#E0A040' : '#52A77C';
+  const tone = note ? '#8A8A8A' : / needs you$/.test(why) ? STATUS.needs : STATUS.turn;
   return (
     <button onClick={onOpen} style={{
       position: 'absolute', inset: '5px 0', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', minWidth: 0,

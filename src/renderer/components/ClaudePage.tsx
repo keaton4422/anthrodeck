@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RcSession } from '../types';
 import { createPortal } from 'react-dom';
 import { BarHint } from './StatusBar';
-import { C } from '../lib/ui';
+import { C, STATUS } from '../lib/ui';
 import { settlePad } from '../lib/shown';
 import { theirTurn } from '../lib/tabs';
 import { Glyph } from './Glyph';
@@ -100,7 +100,7 @@ function Tabs({ tabs, open, onTab }: { tabs: RcSession[]; open: string; onTab: (
       <span style={{ display: 'flex', alignItems: 'center', opacity: many ? 1 : 0.3 }}><Glyph b="L1" /></span>
       {tabs.slice(from, from + 5).map((t) => {
         const on = t.ref === open;
-        const tone = t.status === 'needs' ? C.amber : t.status === 'busy' ? C.green : theirTurn(t) ? C.clay : '#5a554f';
+        const tone = t.status === 'needs' ? STATUS.needs : t.status === 'busy' ? STATUS.working : theirTurn(t) ? STATUS.turn : '#5a554f';
         return (
           <button key={t.ref} onClick={() => { if (!on) onTab(t); }} tabIndex={-1} style={{
             flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 10px', border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer',

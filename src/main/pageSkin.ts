@@ -47,7 +47,9 @@ export const SKIN_CSS = `
   ${S} .epitaxy-question-card { max-width: none !important; }
   ${S} .epitaxy-question-card [data-question-answer] { padding-block: 7px !important; }
   ${S} [data-approval-card-root] [data-cds="Shortcut"] { display: none !important; }
-  ${S} [data-testid="code-working-line"] { color: #52A77C !important; }
+  ${S} [data-testid="code-working-line"] { color: #74A9E6 !important; }   /* as lib/ui's STATUS: blue at work, green for the pilot */
+  ${S} button[aria-label^="Needs your input"], ${S} button[aria-label^="Needs your input"] * { color: #6FDC9F !important; }
+  ${S} button[aria-label^="Needs your input"] [data-cds-part="paint"] { background: rgba(111,220,159,0.14) !important; }
 `;
 
 // Dressed only while it's on a session: signing in and claude.ai's own lists keep their look.
