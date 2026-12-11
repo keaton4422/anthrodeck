@@ -1,6 +1,6 @@
 // Shared by 44 and 45 (the 90s console power-on takes): a chunky 5x7 bitmap face, a low-res canvas that is blown
 // up with smoothing off, tube overlays (scanlines, vignette), ordered dither, and Home as a mosaic that sharpens.
-import { W, H, home, layer, clamp, type G } from '../kit';
+import { W, H, home, homeBlocks, layer, clamp, type G } from '../kit';
 
 export const LW = 320, LH = 200, PX = 4;       // the low-res picture and how much it is blown up
 
@@ -83,7 +83,7 @@ export function tubeOver(g: G, tb: { lines: HTMLCanvasElement; vig: HTMLCanvasEl
 }
 
 // ── Home as a mosaic: blocks `block` px across (in Home's own pixels), drawn into (x, y, w, h). ──
-// Small-canvas trick: no pixel loops. Below ~1 px it is simply Home; between 1 and 2.5 the mosaic melts into it.
+// Small-canvas trick: no pixel loops. The blocks are Home's shapes (kit.ts homeBlocks); from 6 px down they melt into the real page.
 let scratch: Low | null = null;
 export function mosaicHome(g: G, block: number, x = 0, y = 0, w = W, h = H): void {
   g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(home(), x, y, w, h);
@@ -91,8 +91,9 @@ export function mosaicHome(g: G, block: number, x = 0, y = 0, w = W, h = H): voi
     scratch ??= low(W, H);
     const sw = Math.max(2, Math.round(W / block)), sh = Math.max(2, Math.round(H / block));
     scratch.g.imageSmoothingEnabled = true; scratch.g.imageSmoothingQuality = 'high';
-    scratch.g.drawImage(home(), 0, 0, sw, sh);
-    g.globalAlpha *= clamp((block - 1) / 1.5); g.imageSmoothingEnabled = false; g.drawImage(scratch.c, 0, 0, sw, sh, x, y, w, h);
+    scratch.g.drawImage(homeBlocks(), 0, 0, sw, sh);
+    // Gone before the blocks are small enough to read as a page: by then the real one has the screen.
+    g.globalAlpha *= clamp((block - 2) / 4); g.imageSmoothingEnabled = false; g.drawImage(scratch.c, 0, 0, sw, sh, x, y, w, h);
   }
   g.restore();
 }

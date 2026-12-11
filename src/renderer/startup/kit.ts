@@ -210,6 +210,24 @@ export function home(): HTMLCanvasElement {
   });
 }
 
+// Home in blocks, for the console boots' mosaics: its shapes and colours with no words, so that while the blocks
+// melt nothing can be read that isn't really on the page (the real one is behind, and takes over).
+let blocksC: HTMLCanvasElement | null = null;
+export function homeBlocks(): HTMLCanvasElement {
+  return blocksC ??= layer(W, H, (g) => {
+    g.fillStyle = '#141413'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#5a5a58'; g.fillRect(56, 66, 300, 34); g.fillStyle = '#3a3a38'; g.fillRect(56, 116, 340, 14);
+    const cols = [STATUS.needs, STATUS.working, STATUS.needs, STATUS.background, STATUS.idle, STATUS.idle];
+    cols.forEach((col, i) => {
+      const x = 56 + (i % 2) * 596, y = 168 + Math.floor(i / 2) * 176;
+      g.fillStyle = '#1c1b19'; g.beginPath(); g.roundRect(x, y, 572, 156, 14); g.fill();
+      g.fillStyle = col; g.beginPath(); g.arc(x + 30, y + 38, 7, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 50, y + 30, 260, 16);
+    });
+    g.fillStyle = '#0d0d0c'; g.fillRect(0, 752, W, 48); g.fillStyle = '#CC785C'; g.fillRect(24, 770, 120, 14);
+  });
+}
+
 // ───────── the clock (the app's own: src/renderer/lib/startUp.ts) ─────────
 export const READY_AT = 1200;
 export { boot, away } from '../lib/startUp';

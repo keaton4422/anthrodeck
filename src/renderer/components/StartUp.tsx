@@ -79,7 +79,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
   const crew = sessions.filter((s) => s.status !== 'offline').length;
   info.away = sleptMs ? `AWAY ${away(sleptMs).toUpperCase()}` : 'WELCOME ABOARD';
   info.crew = !ready ? 'OPENING ANYWAY' : crew ? `${crew} CREW ON LINE` : 'ALL CLEAR';
-  info.n = String(crew);
+  info.n = ready ? String(crew) : '?';   // the console boots' line: unknown, if it opened anyway
 
   // Painted in the dark, before anything shows: the page must not be seen under an empty canvas.
   const painted = useRef<{ state: unknown; ms: number } | null>(null);
@@ -89,7 +89,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
     g.fillStyle = '#000'; g.fillRect(0, 0, 1280, 800);
     const t0 = performance.now();
     let state: unknown = null;
-    try { state = calm ? null : scene.setup(); } catch (e) { console.error('start-up scene', scene.id, e); }
+    try { state = calm ? null : scene.setup(); } catch (e) { console.error('start-up scene', scene.id, (e as Error)?.stack ?? e); }
     painted.current = { state, ms: performance.now() - t0 };
     (window as unknown as { __startUp?: unknown }).__startUp = { scene: scene.id, name: scene.name, setupMs: Math.round(painted.current.ms) };
   }, [calm, scene]);
@@ -135,7 +135,8 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
       const skip = !!pad?.buttons[1]?.pressed;
       if (skip && !held) { finish(); return; }
       held = skip;
-      const f = sceneFrame(now - start.current, readyAt.current);
+      // (a frame's timestamp can fall just before the clock started: the scenes begin at 0)
+      const f = sceneFrame(Math.max(0, now - start.current), readyAt.current);
       if (f.done) { finish(); return; }
       g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
       homeAt = null;
@@ -144,7 +145,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
         g.clearRect(0, 0, 1280, 800);
         g.save();
         const t0 = performance.now();
-        try { scene.frame(g, f, painted.current.state); } catch (e) { broken = true; console.error('start-up scene', scene.id, e); }
+        try { scene.frame(g, f, painted.current.state); } catch (e) { broken = true; Object.assign((window as unknown as { __startUp: object }).__startUp, { error: String((e as Error)?.stack ?? e), at: f.t }); console.error('start-up scene', scene.id, e); }
         cost.push(performance.now() - t0);
         g.restore();
       }
