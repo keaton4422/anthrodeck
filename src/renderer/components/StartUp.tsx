@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RcSession } from '../types';
-import { away, boot, shake, SPLASH_MS } from '../lib/startUp';
-import { fitOut, GAUGE, SWITCH_X, SWITCH_Y } from './blastDoor';
+import { away, pickScene, sceneFrame, SPLASH_MS } from '../lib/startUp';
+import { home, info } from '../startup/kit';
+import { SCENES } from '../startup/scenes';
 import { Glyph } from './Glyph';
 
-// Waking the Deck, or starting AnthroDeck: in the pilot's seat, the windshield shuttered. The work lights
-// strike; two switches on the dash go over (power, network), each with a lamp, a knock and a jump of the
-// link gauge; once the sessions are really in the third does, the armour shutters break their seal and haul
-// apart on Home, and the view pushes through the glass. About three seconds when everything answers at
-// once; B skips it. With reduced motion it only fades.
+// Waking the Deck, or starting AnthroDeck: one of the painted start-up scenes (startup/scenes), a different one
+// each time. The lights strike, two beats go over, and once the sessions are really in the third does and the
+// scene opens onto Home. About three seconds when everything answers at once; B skips it. With reduced motion
+// it only fades.
 //
-// It plays while claude.ai starts and takes the processor, so every part is painted once (blastDoor.ts) and
-// each frame only moves a handful of layers. Nothing here may set React state every frame.
+// Home is the real page all along. Where a scene draws its picture of Home (kit.ts's home()), a hole is cut in
+// the scene and the page itself is moved into place behind it, so the last frame is the page as it is, with no
+// swap. The scene paints its plates once before the clock starts; each frame only composites them. Nothing here
+// may set React state every frame.
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
+const LAST = 'anthrodeck.startup.last', ONLY = 'anthrodeck.startup.only';
 
 interface Props {
   sessions: RcSession[];       // the last known until `ready`, then as they are
@@ -27,6 +31,21 @@ interface Props {
 interface Shown { lit: boolean; bars: number; ready: boolean; cracked: boolean }
 const same = (a: Shown, b: Shown) => (Object.keys(a) as (keyof Shown)[]).every((k) => a[k] === b[k]);
 
+type Ctx = CanvasRenderingContext2D;
+
+// The scene's canvas, made to cut its picture of Home out and say where the page should stand behind the hole
+// (in the canvas's own pixels: the matrix from Home's 1280x800 to the canvas).
+function seeThrough(g: Ctx, onHome: (m: DOMMatrix) => void): void {
+  const draw = g.drawImage.bind(g) as (...a: unknown[]) => void;
+  (g as unknown as { drawImage: (...a: unknown[]) => void }).drawImage = (...a: unknown[]) => {
+    if (a[0] !== home()) { draw(...a); return; }
+    const n = a.length, [sx, sy, sw, sh] = n === 9 ? (a.slice(1, 5) as number[]) : [0, 0, 1280, 800];
+    const [dx, dy, dw, dh] = n === 3 ? [a[1] as number, a[2] as number, 1280, 800] : (a.slice(n === 9 ? 5 : 1, n === 9 ? 9 : 5) as number[]);
+    onHome(g.getTransform().translate(dx, dy).scale(dw / sw, dh / sh).translate(-sx, -sy));
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.fillRect(dx, dy, dw, dh); g.restore();
+  };
+}
+
 export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Props) {
   const start = useRef(performance.now());
   const readyAt = useRef<number | null>(null);
@@ -37,9 +56,18 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
   const shown = useRef(ui);
   const calm = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const audio = useDoorSound(sound);
-  const stage = useRef<HTMLDivElement>(null), ship = useRef<HTMLDivElement>(null), knock = useRef<HTMLDivElement>(null), dark = useRef<HTMLDivElement>(null), leak = useRef<HTMLDivElement>(null);
-  const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null), cockpit = useRef<HTMLCanvasElement>(null);
-  const knocks = useRef<[number, number][]>([]);     // when something heavy landed, and how hard
+  const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useMemo(() => {
+    const ids = Object.keys(SCENES).map(Number);
+    let last: number | null = null;
+    try { last = Number(localStorage.getItem(LAST)) || null; } catch { /* none kept */ }
+    // A scene asked for by number (to look at one on purpose), else any but the last.
+    let only = NaN;
+    try { only = Number(localStorage.getItem(ONLY)); } catch { /* none */ }
+    const id = SCENES[only] ? only : pickScene(ids, last);
+    try { localStorage.setItem(LAST, String(id)); } catch { /* fine */ }
+    return { id, ...SCENES[id] };
+  }, []);
   const feel = useRef((_ms: number, _hard: number) => {});
   feel.current = (ms, hard) => {
     if (!haptics) return;
@@ -47,106 +75,104 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
     void pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: hard, weakMagnitude: Math.min(1, hard * 1.2) }).catch(() => {});
   };
 
+  // The readouts: how long away, and who's on line once the list is in.
+  const crew = sessions.filter((s) => s.status !== 'offline').length;
+  info.away = sleptMs ? `AWAY ${away(sleptMs).toUpperCase()}` : 'WELCOME ABOARD';
+  info.crew = !ready ? 'OPENING ANYWAY' : crew ? `${crew} CREW ON LINE` : 'ALL CLEAR';
+  info.n = String(crew);
+
+  // Painted in the dark, before anything shows: the page must not be seen under an empty canvas.
+  const painted = useRef<{ state: unknown; ms: number } | null>(null);
+  useLayoutEffect(() => {
+    const g = canvas.current?.getContext('2d');
+    if (!g) return;
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1280, 800);
+    const t0 = performance.now();
+    let state: unknown = null;
+    try { state = calm ? null : scene.setup(); } catch (e) { console.error('start-up scene', scene.id, e); }
+    painted.current = { state, ms: performance.now() - t0 };
+    (window as unknown as { __startUp?: unknown }).__startUp = { scene: scene.id, name: scene.name, setupMs: Math.round(painted.current.ms) };
+  }, [calm, scene]);
+
   useEffect(() => {
-    // Painted in the dark, and the clock starts once that's done.
-    (window as unknown as { __doorsMs?: number }).__doorsMs = fitOut(left.current, right.current, cockpit.current);
-    // At a launch the splash is still up over this: the cockpit waits in the dark behind it until it goes.
+    const page = document.getElementById('root');
+    const g = canvas.current?.getContext('2d');
+    if (!g || !page) { done.current(); return undefined; }
+    // At a launch the splash is still up over this: the scene waits in the dark behind it until it goes.
     const late = Math.max(performance.now() - start.current, sleptMs === null ? SPLASH_MS + 60 - start.current : 0);
     start.current += late;
     if (readyAt.current !== null) readyAt.current = Math.max(0, readyAt.current - late);
-    let raf = 0, over = false, held = true;      // a button still down from waking the Deck isn't a press
-    const finish = () => { if (!over) { over = true; done.current(); } };
-    const onKey = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') finish(); };
-    window.addEventListener('keydown', onKey, true);
-    const fit = () => { if (stage.current) stage.current.style.transform = `translate(-50%, -50%) scale(${Math.max(window.innerWidth / 1280, window.innerHeight / 800)})`; };
+    let homeAt: DOMMatrix | null = null;
+    seeThrough(g, (m) => { homeAt = m; });
+    page.style.transformOrigin = '0 0';
+    // The stage covers the window, centred; the page fills it. Canvas pixels to window pixels, and back.
+    let toWin = new DOMMatrix();
+    const fit = () => {
+      const k = Math.max(window.innerWidth / 1280, window.innerHeight / 800);
+      toWin = new DOMMatrix().translate(window.innerWidth / 2, window.innerHeight / 2).scale(k).translate(-640, -400);
+      if (stage.current) stage.current.style.transform = `translate(-50%, -50%) scale(${k})`;
+    };
     fit();
     window.addEventListener('resize', fit);
+    // What it cost, for a look afterwards: ms of drawing per frame, and the gaps between frames.
+    const cost: number[] = [], gaps: number[] = [];
+    let prev = 0;
+    const report = () => {
+      const avg = (a: number[]) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : 0);
+      const worst = (a: number[]) => Math.round(Math.max(0, ...a) * 10) / 10;
+      Object.assign((window as unknown as { __startUp: object }).__startUp, { frames: cost.length, drawMs: avg(cost), worstDrawMs: worst(cost), gapMs: avg(gaps), worstGapMs: worst(gaps.slice(1)) });
+    };
+    let raf = 0, over = false, held = true, broken = false;      // a button still down from waking the Deck isn't a press
+    const finish = () => { if (!over) { over = true; page.style.transform = ''; report(); done.current(); } };
+    const onKey = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') finish(); };
+    window.addEventListener('keydown', onKey, true);
     const loop = (now: number) => {
       if (over) return;
       raf = requestAnimationFrame(loop);
+      if (prev) gaps.push(now - prev);
+      prev = now;
       const pad = [...navigator.getGamepads()].find(Boolean);
       const skip = !!pad?.buttons[1]?.pressed;
       if (skip && !held) { finish(); return; }
       held = skip;
-      const t = now - start.current, s = boot(t, readyAt.current);
-      if (s.done) { finish(); return; }
-      if (calm) { if (stage.current) stage.current.style.opacity = (1 - s.open).toFixed(3); }
+      const f = sceneFrame(now - start.current, readyAt.current);
+      if (f.done) { finish(); return; }
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      homeAt = null;
+      if (calm || broken || !painted.current?.state) { g.fillStyle = '#000'; g.fillRect(0, 0, 1280, 800); if (stage.current) stage.current.style.opacity = (1 - f.push).toFixed(3); }
       else {
-        if (left.current) left.current.style.transform = `translate3d(${(-s.open * 600).toFixed(1)}px, 0, 0)`;
-        if (right.current) right.current.style.transform = `translate3d(${(s.open * 600).toFixed(1)}px, 0, 0)`;
-        // Light through the gap, brightest as the seal breaks.
-        const glare = s.open <= 0 ? 0 : Math.min(1, s.open * 40) * (1 - s.open) ** 5;
-        if (leak.current) { leak.current.style.opacity = glare.toFixed(3); leak.current.style.transform = `scaleX(${(0.05 + s.open * 1.6).toFixed(3)})`; }
-        let k = 0;
-        for (const [at, hard] of knocks.current) k += shake(t - at) * hard;
-        if (knock.current) knock.current.style.transform = `translate3d(${(k * 0.4).toFixed(2)}px, ${k.toFixed(2)}px, 0)`;
-        // Through the glass: the cockpit comes past on every side and is gone.
-        const p = s.push * s.push * (3 - 2 * s.push);
-        if (ship.current) { ship.current.style.transform = `scale(${(1 + p * 2.4).toFixed(4)})`; ship.current.style.opacity = (1 - Math.max(0, (s.push - 0.45) / 0.55) ** 1.3).toFixed(3); }
+        g.clearRect(0, 0, 1280, 800);
+        g.save();
+        const t0 = performance.now();
+        try { scene.frame(g, f, painted.current.state); } catch (e) { broken = true; console.error('start-up scene', scene.id, e); }
+        cost.push(performance.now() - t0);
+        g.restore();
       }
-      if (dark.current) dark.current.style.opacity = ((1 - s.lit) * 0.97).toFixed(2);
-      const next: Shown = { lit: s.lit > 0, bars: s.bars, ready: s.ready, cracked: s.open > 0 };
-      if (!same(next, shown.current)) {
-        if (next.bars > shown.current.bars || (next.ready && !shown.current.ready)) knocks.current.push([t + 90, 4]);
-        if (next.cracked && !shown.current.cracked) knocks.current.push([t, 7]);
-        shown.current = next; setUi(next);
-      }
+      // The page, where the scene showed it (or simply there, where the scene has gone).
+      const m = homeAt as DOMMatrix | null;
+      page.style.transform = m ? toWin.multiply(m).multiply(toWin.inverse()).toString() : '';
+      const next: Shown = { lit: f.lit > 0, bars: f.bars, ready: f.ready, cracked: f.openMs > 0 };
+      if (!same(next, shown.current)) { shown.current = next; setUi(next); }
     };
     raf = requestAnimationFrame(loop);
-    return () => { over = true; cancelAnimationFrame(raf); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', fit); };
-  }, [calm]);   // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { over = true; cancelAnimationFrame(raf); page.style.transform = ''; window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', fit); };
+  }, [calm, scene]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const thrown = ui.bars + (ui.ready ? 1 : 0);     // switches over, 0 to 3
+  const thrown = ui.bars + (ui.ready ? 1 : 0);     // beats over, 0 to 3
   useEffect(() => { if (ui.lit) audio.power(); }, [ui.lit, audio]);
   useEffect(() => { if (thrown) { audio.bar(); window.setTimeout(() => feel.current(70, 0.7), 90); } }, [thrown, audio]);
   useEffect(() => { if (ui.cracked) { audio.open(); feel.current(900, 0.85); } }, [ui.cracked, audio]);
 
-  const crew = sessions.filter((s) => s.status !== 'offline').length;
-  const reached = readyAt.current !== null;
-  const status = !ui.lit ? '' : ui.bars === 0 ? 'POWER ON' : ui.bars === 1 ? (navigator.onLine ? 'NETWORK ONLINE' : 'NO NETWORK')
-    : !ui.ready ? 'HAILING CREW' : !reached ? 'OPENING ANYWAY' : crew ? `${crew} CREW ON LINE` : 'ALL CLEAR';
-  const lamps = [ui.bars >= 1, ui.bars >= 2 && navigator.onLine, ui.ready && reached];
-  const whole: React.CSSProperties = { position: 'absolute', left: 0, top: 0, width: 1280, height: 800 };
-
-  return (
+  return createPortal(
     <div onClick={() => done.current()} style={{ position: 'fixed', inset: 0, zIndex: 9000, overflow: 'hidden', fontFamily: MONO }}>
       <div ref={stage} style={{ position: 'absolute', left: '50%', top: '50%', width: 1280, height: 800, transform: 'translate(-50%, -50%)' }}>
-        <div ref={ship} style={{ ...whole, transformOrigin: '640px 258px', willChange: 'transform, opacity' }}>
-          <div ref={knock} style={{ ...whole, willChange: 'transform' }}>
-            {/* Behind the glass: the shutters, and the light that comes between them. */}
-            <div style={{ position: 'absolute', left: 80, top: 64, width: 1120, height: 388, overflow: 'hidden', clipPath: 'polygon(120px 0, 1000px 0, 1120px 388px, 0 388px)' }}>
-              <div ref={leak} style={{ position: 'absolute', inset: 0, opacity: 0, willChange: 'transform, opacity', background: 'linear-gradient(90deg, transparent 20%, rgba(255,214,180,0.35) 40%, #FFF6EA 50%, rgba(255,214,180,0.35) 60%, transparent 80%)' }} />
-              <canvas ref={right} style={{ position: 'absolute', left: 0, top: 0, width: 1120, height: 388, willChange: 'transform' }} />
-              <canvas ref={left} style={{ position: 'absolute', left: 0, top: 0, width: 1120, height: 388, willChange: 'transform' }} />
-              {ui.cracked && !calm && SEAM_PUFFS.map(([y, dx, size, delay], i) => (
-                <div key={i} className="ad-puff" style={{ position: 'absolute', left: 560 - size / 2, top: y / 2 - size / 2, width: size, height: size, ['--dx' as string]: `${dx}px`, animationDelay: `${delay}ms` }} />
-              ))}
-            </div>
-            <canvas ref={cockpit} style={{ ...whole, display: 'block' }} />
-            {/* On the dash. */}
-            <div className="ad-lcd" style={{ position: 'absolute', left: 96, top: 574, width: 308, height: 108, padding: '20px 18px', boxSizing: 'border-box', fontSize: 19, lineHeight: '34px', opacity: ui.lit ? 1 : 0 }}>
-              <div>{sleptMs ? `AWAY ${away(sleptMs).toUpperCase()}` : 'WELCOME ABOARD'}</div>
-              <div key={status} className="ad-lcd-line">{status}{ui.bars === 2 && !ui.ready && <span className="ad-lcd-wait"> ▮</span>}</div>
-            </div>
-            {SWITCH_X.map((x, i) => (
-              <div key={x}>
-                <div className={lamps[i] ? 'ad-lamp on' : 'ad-lamp'} style={{ position: 'absolute', left: x - 9, top: 547, width: 18, height: 18, borderRadius: 9 }} />
-                <div className={thrown > i ? 'ad-lever on' : 'ad-lever'} style={{ position: 'absolute', left: x - 9, top: SWITCH_Y - 50 }} />
-              </div>
-            ))}
-            <div className="ad-needle" style={{ position: 'absolute', left: GAUGE.x - 3, top: GAUGE.y - 78, transform: `rotate(${-120 + thrown * 80}deg)` }} />
-            <div style={{ position: 'absolute', left: GAUGE.x - 11, top: GAUGE.y - 11, width: 22, height: 22, borderRadius: 11, background: 'radial-gradient(circle at 35% 30%, #8a8278, #1c1a18 75%)' }} />
-          </div>
-        </div>
-        <div ref={dark} style={{ ...whole, willChange: 'opacity', background: '#000', pointerEvents: 'none' }} />
+        <canvas ref={canvas} width={1280} height={800} style={{ position: 'absolute', left: 0, top: 0, width: 1280, height: 800, display: 'block' }} />
       </div>
       <div style={{ position: 'absolute', right: 18, bottom: 12, fontSize: 13, color: '#A8A29A', opacity: ui.lit && !ui.cracked ? 0.8 : 0, transition: 'opacity 0.2s' }}><Glyph b="B" /> Skip</div>
-    </div>
+    </div>,
+    document.body,
   );
 }
-
-// Steam from the seam as the seal breaks: where, which way, how big, when.
-const SEAM_PUFFS: [number, number, number, number][] = [[60, -150, 300, 0], [180, 170, 380, 30], [300, -190, 340, 80], [430, 160, 420, 10], [560, -170, 380, 60], [700, 180, 320, 40], [760, -140, 300, 110], [240, 120, 260, 140]];
 
 // Steel on steel, a motor, a seal letting go: made from noise and low tones, no samples. Quiet, and silent
 // with Sound off in Settings.
