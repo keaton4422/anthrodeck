@@ -17,6 +17,9 @@ import { Glyph } from './Glyph';
 // may set React state every frame.
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
+// Moments drawn behind the dark before the clock starts, so every plate is on the graphics chip by then: on the
+// Deck the first draw of them all held the scene up for half a second and more. Then until frames come steadily.
+const WARM = [300, 900, 1450, 1700, 2000, 2300, 2500, 2650], STEADY_MS = 30, WARM_MOST_MS = 1800;
 const LAST = 'anthrodeck.startup.last', ONLY = 'anthrodeck.startup.only';
 
 interface Props {
@@ -56,7 +59,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
   const shown = useRef(ui);
   const calm = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const audio = useDoorSound(sound);
-  const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), cover = useRef<HTMLDivElement>(null);
   const scene = useMemo(() => {
     const ids = Object.keys(SCENES).map(Number);
     let last: number | null = null;
@@ -98,10 +101,17 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
     const page = document.getElementById('root');
     const g = canvas.current?.getContext('2d');
     if (!g || !page) { done.current(); return undefined; }
-    // At a launch the splash is still up over this: the scene waits in the dark behind it until it goes.
-    const late = Math.max(performance.now() - start.current, sleptMs === null ? SPLASH_MS + 60 - start.current : 0);
-    start.current += late;
-    if (readyAt.current !== null) readyAt.current = Math.max(0, readyAt.current - late);
+    // The clock starts once the scene is warm, and at a launch not before the splash over it goes.
+    let warm = calm ? WARM.length : 0, steady = calm ? 2 : 0, going = false;
+    const from = performance.now();
+    const begin = (now: number) => {
+      const late = Math.max(now - start.current, sleptMs === null ? SPLASH_MS + 60 - start.current : 0);
+      start.current += late;
+      if (readyAt.current !== null) readyAt.current = Math.max(0, readyAt.current - late);
+      prev = 0; gaps.length = 0; cost.length = 0; going = true;
+      Object.assign((window as unknown as { __startUp: object }).__startUp, { warmMs: Math.round(now - from) });
+      if (cover.current) cover.current.style.display = 'none';
+    };
     let homeAt: DOMMatrix | null = null;
     seeThrough(g, (m) => { homeAt = m; });
     page.style.transformOrigin = '0 0';
@@ -129,12 +139,23 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
     const loop = (now: number) => {
       if (over) return;
       raf = requestAnimationFrame(loop);
-      if (prev) gaps.push(now - prev);
+      const gap = prev ? now - prev : Infinity;
+      if (prev) gaps.push(gap);
       prev = now;
       const pad = [...navigator.getGamepads()].find(Boolean);
       const skip = !!pad?.buttons[1]?.pressed;
       if (skip && !held) { finish(); return; }
       held = skip;
+      if (!going) {
+        if (warm < WARM.length && painted.current?.state) {
+          g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1280, 800); g.save();
+          try { scene.frame(g, sceneFrame(WARM[warm], 0), painted.current.state); } catch { /* the real run says so */ }
+          g.restore(); warm++; return;
+        }
+        steady = gap < STEADY_MS ? steady + 1 : 0;
+        if (steady < 2 && now - from < WARM_MOST_MS) return;
+        begin(now);
+      }
       // (a frame's timestamp can fall just before the clock started: the scenes begin at 0)
       const f = sceneFrame(Math.max(0, now - start.current), readyAt.current);
       if (f.done) { finish(); return; }
@@ -169,6 +190,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
       <div ref={stage} style={{ position: 'absolute', left: '50%', top: '50%', width: 1280, height: 800, transform: 'translate(-50%, -50%)' }}>
         <canvas ref={canvas} width={1280} height={800} style={{ position: 'absolute', left: 0, top: 0, width: 1280, height: 800, display: 'block' }} />
       </div>
+      <div ref={cover} style={{ position: 'absolute', inset: 0, background: '#000' }} />
       <div style={{ position: 'absolute', right: 18, bottom: 12, fontSize: 13, color: '#A8A29A', opacity: ui.lit && !ui.cracked ? 0.8 : 0, transition: 'opacity 0.2s' }}><Glyph b="B" /> Skip</div>
     </div>,
     document.body,
