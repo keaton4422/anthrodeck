@@ -7,6 +7,7 @@ import type { ProjectTile, SessionCard, GitState, RestoredMessage } from '../mai
 import type { FolderListing, FolderEntry } from '../main/folders';
 import type { Commit } from '../main/gitLog';
 import type { RemoteTarget } from '../main/remote';
+import type { TailComputer, TailnetStatus } from '../main/tailscale';
 import type { LiveLinkStatus, LiveSession, LiveEntry, LiveTail, LiveSent } from '../main/live';
 import type { BesideState } from '../main/beside';
 import type { SteamGame } from '../main/steamGames';
@@ -16,7 +17,7 @@ import type { SessionLook } from '../main/sessionLook';
 
 // Which computer something is on: this one, or the remote computer set up in Settings.
 export type Machine = 'local' | 'remote';
-export type { RemoteTarget, LiveSession, LiveEntry, LiveTail, LiveSent, PlanUsage, Commit, BesideState, ProjectActivity, RcSession, RcEntry, SteamGame, SessionLook };
+export type { RemoteTarget, TailComputer, TailnetStatus, LiveSession, LiveEntry, LiveTail, LiveSent, PlanUsage, Commit, BesideState, ProjectActivity, RcSession, RcEntry, SteamGame, SessionLook };
 
 // The remote computer's live sessions, as the Deck sees them (null: no remote computer set up).
 export type LiveStatus = (LiveLinkStatus & { label: string; via?: 'ssh' | 'rc' }) | null;
@@ -178,7 +179,11 @@ declare global {
       projectHost: () => Promise<string | null>;
       remoteGet: () => Promise<RemoteTarget | null>;
       remoteSet: (host: string | null, away?: string | null) => Promise<RemoteTarget | null>;
-      remoteTest: () => Promise<{ ok: boolean; claudePath?: string; version?: string; via?: string; error?: string }>;
+      remoteTest: () => Promise<{ ok: boolean; claudePath?: string; version?: string; via?: string; tailnet?: boolean; error?: string }>;
+      tailnetGet: () => Promise<TailnetStatus>;
+      tailnetSet: (on: boolean) => Promise<TailnetStatus>;
+      tailnetProblem: () => Promise<string | null>;   // why the last sign-in didn't work, once
+      tailnetSignIn: (bounds: Bounds) => Promise<void>;
       liveGet: () => Promise<LiveStatus>;
       liveRelay: (op: 'install' | 'remove') => Promise<{ ok: boolean; error?: string }>;
       steamList: () => Promise<{ games: SteamGame[]; canPlay: boolean; beside: boolean }>;

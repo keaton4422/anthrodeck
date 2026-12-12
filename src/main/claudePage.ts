@@ -626,7 +626,7 @@ export interface ClaudePageDeps {
 }
 
 // What the page is open for: a session (found by name once signed in), signing in to claude.ai
-// alone (null), or Claude Code's own sign-in ('engine', main/claudeLogin.ts).
+// alone (null), or another sign-in ('engine': Claude Code's own, or Tailscale's).
 type Target = { ref: string; name: string; found: boolean } | { env: string; picked: boolean } | null | 'engine';
 
 export class ClaudePage {
@@ -846,15 +846,15 @@ export class ClaudePage {
     if (!v.webContents.isDestroyed()) v.webContents.close();
   }
 
-  // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
-  // done, signed in or not.
-  signInEngine(bin: string, space: Rectangle, onDone?: (ok: boolean) => void): void {
+  // Another sign-in, on this page instead of a browser: Claude Code's own (main/claudeLogin.ts) or
+  // Tailscale's (main/tailscale.ts). Back to the interface once it's done, signed in or not.
+  signIn(start: (onUrl: (url: string) => void) => Login, space: Rectangle, onDone?: (ok: boolean) => void): void {
     this.park();
     const view = this.show(space);
     this.target = 'engine';
     void view.webContents.loadURL('about:blank').catch(() => {});
     view.webContents.focus();
-    const run = runLogin(bin, (url) => { if (this.login === run) void view.webContents.loadURL(url).catch(() => {}); });
+    const run = start((url) => { if (this.login === run) void view.webContents.loadURL(url).catch(() => {}); });
     this.login = run;
     void run.done.then((ok) => {
       onDone?.(ok);

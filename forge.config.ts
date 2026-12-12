@@ -15,6 +15,9 @@ const LINUX_LAUNCHER = 'anthrodeck-launch';
 // runs it before the Linux make). Ships as resources/whisper; see src/main/whisperTranscriber.ts.
 const WHISPER = 'build/whisper';
 const withWhisper = process.platform === 'linux' && existsSync(path.join(__dirname, WHISPER, 'whisper-cli'));
+// Tailscale's own build, fetched by tools/linux/fetch-tailscale.sh. Ships as resources/tailscale; see src/main/tailscale.ts.
+const TAILSCALE = 'build/tailscale';
+const withTailscale = process.platform === 'linux' && existsSync(path.join(__dirname, TAILSCALE, 'tailscaled'));
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -25,7 +28,7 @@ const config: ForgeConfig = {
     // All of them are rendered from assets/logo.svg by tools/renderIcons.cjs.
     icon: 'assets/icon',
     // The window icon on Linux (taskbar, Alt+Tab). Ships beside app.asar as resources/icon.png.
-    extraResource: ['assets/icon.png', ...(withWhisper ? [WHISPER] : [])],
+    extraResource: ['assets/icon.png', ...(withWhisper ? [WHISPER] : []), ...(withTailscale ? [TAILSCALE] : [])],
   },
   rebuildConfig: {},
   hooks: {

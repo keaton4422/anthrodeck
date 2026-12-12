@@ -19,8 +19,9 @@ import { TermLoader } from './TermLoader';
 // with Steam's keyboard up; the right stick scrolls; L1 and R1, or the Deck's back buttons, go to the session beside it; B back to Home; the touchscreen works it too.
 
 // `engine`: Claude Code's own sign-in on this page instead of a session (main/claudeLogin.ts).
+// `tailnet`: Tailscale's (main/tailscale.ts).
 // `env`: a new task in that folder on one of the pilot's computers (claude.ai's new session page).
-export type PageFor = RcSession & { engine?: boolean; env?: string };
+export type PageFor = RcSession & { engine?: boolean; tailnet?: boolean; env?: string };
 
 interface Props {
   session: PageFor;
@@ -49,13 +50,14 @@ export function ClaudePage({ session, covered, onBack, tabs, onTab, hintsSlot }:
       return { x: r.left, y: r.top, width: r.width, height: r.height };
     };
     if (session.engine) void window.electronAPI.claudeEngineSignIn(rect());
+    else if (session.tailnet) void window.electronAPI.tailnetSignIn(rect());
     else if (session.env) void window.electronAPI.claudeNewTask(session.env, rect());
     else void window.electronAPI.claudeOpen(session.ref, session.name, rect(), flipped.current);
     flipped.current = true;
     const ro = new ResizeObserver(() => window.electronAPI.claudePlace(rect()));
     ro.observe(el);
     return () => { ro.disconnect(); window.electronAPI.claudeHide(); settlePad(); };
-  }, [session.ref, session.name, session.engine, session.env]);
+  }, [session.ref, session.name, session.engine, session.tailnet, session.env]);
   useEffect(() => { window.electronAPI.claudeShown(!covered); }, [covered]);
   // While the page sits above Steam's keyboard, the space below is ours: a tap there means the
   // keyboard has gone (it would have taken the tap), so the page gets its full height back.
