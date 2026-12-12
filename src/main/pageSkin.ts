@@ -36,7 +36,8 @@ export const SKIN_CSS = `
 
   /* The message box, in the Deck's words: L2 talks, so its own plus and microphone go. */
   ${S} .epitaxy-prompt button[aria-label="Add"], ${S} .epitaxy-prompt button[aria-label="Press and hold to record"] { visibility: hidden !important; }
-  ${S} .epitaxy-prompt .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
+  /* (Only while the words share their line with it: past one line claude.ai gives them the box's full width.) */
+  ${S} .epitaxy-prompt > div:not([data-multiline="true"]) .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
   ${S} [data-composer-placeholder] > * { display: none !important; }
   ${S} [data-composer-placeholder] { font-size: 0 !important; }
   ${S} [data-composer-placeholder]::before { content: var(--ad-hint, 'Hold L2 to Talk, or Press X to Type'); font-size: 15px; line-height: 20px; color: #7d7872; }
