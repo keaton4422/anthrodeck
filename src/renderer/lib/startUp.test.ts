@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { away, boot, lit, shake, travel, BAR_MS, CRACK_MS, HOLD_MS, LEAST_MS, MOST_MS, PUSH_MS, SETTLE_MS, SLIDE_MS, TURN_MS } from './startUp';
+import { away, boot, lit, pickScene, sceneFrame, sceneTime, shake, travel, CREEP, BAR_MS, CRACK_MS, HOLD_MS, LEAST_MS, MOST_MS, PUSH_MS, SETTLE_MS, SLIDE_MS, TURN_MS } from './startUp';
 
 const REST = SETTLE_MS + TURN_MS + CRACK_MS + HOLD_MS + SLIDE_MS * 0.6 + PUSH_MS;
 
@@ -33,5 +33,29 @@ describe('the start-up doors', () => {
   });
   it('says how long the pilot was away', () => {
     expect([away(90_000), away(42_762_000), away(160_541_000), away(200 * 3_600_000)]).toEqual(['2 min', '11h 53m', '44h 36m', '8 days']);
+  });
+});
+
+describe('the scene clock', () => {
+  it('runs as the scenes were made when the sessions are in early', () => {
+    for (const t of [0, 500, 1320, 2000, 2796]) expect(sceneTime(t, 300)).toBe(t);
+    expect(sceneFrame(2796, 300).done).toBe(true);
+    expect(sceneFrame(1320, 300).ready).toBe(true);
+  });
+  it('holds short of the third beat until the sessions are in, then goes on without a jump', () => {
+    const waiting = [1300, 3000, 20_000].map((t) => sceneTime(t, null));
+    for (const st of waiting) expect(st).toBeLessThan(LEAST_MS + CREEP);
+    expect(sceneFrame(20_000, null).ready).toBe(false);
+    const at = 5000, before = sceneTime(at - 1, at), after = sceneTime(at + 1, at);
+    expect(after - before).toBeLessThan(3);
+    expect(sceneFrame(at + 1600 - CREEP + 200, at).done).toBe(true);
+    let last = -1;
+    for (let t = 0; t < 8000; t += 7) { const st = sceneTime(t, at); expect(st).toBeGreaterThanOrEqual(last); last = st; }
+  });
+  it('opens anyway after a while', () => { expect(sceneFrame(MOST_MS + 2000, null).done).toBe(true); });
+  it('never plays the same scene twice running', () => {
+    for (let i = 0; i < 50; i++) expect(pickScene([1, 2, 3], 2, () => i / 50)).not.toBe(2);
+    expect(pickScene([7], 7)).toBe(7);
+    expect(pickScene([1, 2], null, () => 0.999)).toBe(2);
   });
 });

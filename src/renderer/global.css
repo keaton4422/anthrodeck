@@ -178,21 +178,6 @@ body { font-variant-numeric: tabular-nums; }
 /* The loader between sessions: the terminal comes up, and zooms past as the page takes its place. */
 @keyframes ad-term-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes ad-term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.12); } }
-/* The start-up's cockpit (StartUp.tsx): what moves on its dash. */
-.ad-lever { width: 18px; height: 50px; border-radius: 9px 9px 5px 5px; border: 2px solid #0b0a09; box-sizing: border-box; transform-origin: 50% 100%; transform: scaleY(-1);
-  background: linear-gradient(90deg, #5e574f, #efe7da 38%, #a59c90 62%, #3a3632); box-shadow: 0 5px 8px rgba(0,0,0,0.7); transition: transform 0.13s cubic-bezier(0.5, 0, 0.4, 1.9); will-change: transform; }
-.ad-lever.on { transform: none; }
-.ad-needle { width: 6px; height: 78px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #FF9A70, #C96F50); transform-origin: 50% 100%; box-shadow: 0 2px 4px rgba(0,0,0,0.6);
-  transition: transform 0.45s cubic-bezier(0.3, 2.1, 0.5, 1); will-change: transform; }
-.ad-lamp { width: 16px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 35% 30%, #4a443d, #15120f 70%); }
-.ad-lamp.on { background: radial-gradient(circle at 38% 32%, #F2FFF7, #6FDC9F 45%, #2f8f5f); box-shadow: 0 0 14px 4px rgba(111,220,159,0.55); animation: ad-strike 0.3s linear both; }
-.ad-lcd { color: #9BF0C2; text-shadow: 0 0 8px rgba(111,220,159,0.7); letter-spacing: 0.5px; white-space: nowrap; overflow: hidden;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0 1px, transparent 1px 3px); transition: opacity 0.1s; }
-.ad-lcd-line { animation: ad-strike 0.18s linear both; }
-.ad-lcd-wait { animation: blink 0.9s step-end infinite; }
-.ad-puff { border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(255,246,236,0.2), rgba(255,246,236,0.08) 45%, transparent 70%); animation: ad-puff 1s cubic-bezier(0.1, 0.6, 0.3, 1) both; will-change: transform, opacity; }
-@keyframes ad-strike { 0% { opacity: 0; } 30% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
-@keyframes ad-puff { 0% { opacity: 0; transform: scale(0.15); } 18% { opacity: 1; } 100% { opacity: 0; transform: translateX(var(--dx)) scale(1.5); } }
 /* A line of text still to come (HomeBriefing's Loading). */
 .ad-skel { display: block; height: 11px; border-radius: 6px; background: rgba(255,255,255,0.07); position: relative; overflow: hidden; }
 .ad-skel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.16), transparent); transform: translateX(-100%); animation: ad-sheen 1.3s ease-in-out infinite; }

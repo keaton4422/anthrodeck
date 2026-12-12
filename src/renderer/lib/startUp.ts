@@ -1,6 +1,7 @@
-// The start-up's clock (components/StartUp.tsx): a cockpit, its windshield shuttered. The lights strike, two
-// switches go over, and once the sessions are really in the third does, the shutters haul apart on Home and
-// the view pushes through the glass.
+// The start-up's clock (components/StartUp.tsx). One of the painted scenes in startup/scenes plays: the lights
+// strike, two beats go over, and once the sessions are really in the third does, the scene opens and the view
+// pushes into Home. The scenes were made against `boot` below with the sessions in at LEAST_MS; `sceneTime`
+// holds them just short of the third beat when the sessions are slower than that.
 // The launch splash (index.html: the logo and its loading bar) stays up at least this long from the page's
 // start, so it's seen to be loading and never flashes by; the doors' clock starts as it goes.
 export const SPLASH_MS = 1300;
@@ -51,4 +52,26 @@ export function away(ms: number): string {
   if (m < 60) return `${Math.max(1, m)} min`;
   if (m < 48 * 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
   return `${Math.round(m / 1440)} days`;
+}
+
+// The scene's own clock, from the real one. Unchanged when the sessions are in by LEAST_MS (as every scene was
+// made); later than that, the scene creeps on just short of the third beat and goes on from there once they are.
+export const CREEP = 90, CREEP_MS = 900;
+export function sceneTime(t: number, readyAt: number | null): number {
+  const at = readyAt === null ? (t >= MOST_MS ? MOST_MS : null) : Math.min(readyAt, MOST_MS);
+  if ((at !== null && at <= LEAST_MS) || t <= LEAST_MS) return t;
+  const creep = (ms: number) => LEAST_MS + CREEP * (1 - Math.exp(-ms / CREEP_MS));
+  return at === null || t < at ? creep(t - LEAST_MS) : creep(at - LEAST_MS) + (t - at);
+}
+
+// What a scene is handed each frame (startup/kit.ts's Frame).
+export function sceneFrame(t: number, readyAt: number | null) {
+  const st = sceneTime(t, readyAt), b = boot(st, LEAST_MS);
+  return { ...b, t: st, thrown: b.bars + (b.ready ? 1 : 0), openMs: st - LEAST_MS - SETTLE_MS - TURN_MS };
+}
+
+// Which scene plays: any but the last one shown, when there is a choice.
+export function pickScene(ids: number[], last: number | null, rnd: () => number = Math.random): number {
+  const from = ids.length > 1 ? ids.filter((id) => id !== last) : ids;
+  return from[Math.min(from.length - 1, Math.floor(rnd() * from.length))];
 }
