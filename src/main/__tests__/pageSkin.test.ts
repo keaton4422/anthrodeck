@@ -12,5 +12,9 @@ describe('a session\'s page in AnthroDeck\'s look', () => {
     const hides = [...SKIN_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*(?:display: none|visibility: hidden|opacity: 0 )[^}]*)\}/g)].map((m) => m[1]).join(' ');
     expect(hides.replace('[data-approval-card-root] [data-cds="Shortcut"]', '')).not.toMatch(/approval|next-step|send|stop|dialog|menu/i);
   });
+  it('keeps the model row off the pilot\'s words, and off a message Claude suggests', () => {
+    expect(SKIN_CSS).toMatch(/\.epitaxy-prompt:has\(\[data-doc-empty="false"\]\) > div > div:has\(\[data-testid="epitaxy-cds-model-selector"\]\)/);
+    expect(SKIN_CSS).toMatch(/\[data-ad-next\] \[data-composer-placeholder\]::before \{ content: none; \}/);
+  });
   it('is a script that parses', () => { expect(() => new Function(SKIN_JS)).not.toThrow(); });
 });
