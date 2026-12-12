@@ -35,8 +35,9 @@ export const SKIN_CSS = `
   ${S} [data-testid="message-actions"], ${S} [data-testid="user-message-actions"] { display: none !important; }
 
   /* The message box, in the Deck's words: L2 talks, so its own plus and microphone go. */
-  ${S} .epitaxy-prompt button[aria-label="Add"], ${S} .epitaxy-prompt button[aria-label="Press and hold to record"] { visibility: hidden !important; }
-  ${S} .epitaxy-prompt .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
+  ${S} .epitaxy-prompt button[aria-label="Add"], ${S} .epitaxy-prompt button[aria-label="Press and hold to record"], ${S} .epitaxy-prompt button[aria-label^="Dictat"] { visibility: hidden !important; }
+  /* (Only while the words share their line with it: past one line claude.ai gives them the box's full width.) */
+  ${S} .epitaxy-prompt > div:not([data-multiline="true"]) .flow-root:has(> .flow-root [data-testid="code-prompt-input"]) { margin-inline-start: -28px !important; }
   ${S} [data-composer-placeholder] > * { display: none !important; }
   ${S} [data-composer-placeholder] { font-size: 0 !important; }
   ${S} [data-composer-placeholder]::before { content: var(--ad-hint, 'Hold L2 to Talk, or Press X to Type'); font-size: 15px; line-height: 20px; color: #7d7872; }
@@ -47,14 +48,24 @@ export const SKIN_CSS = `
   ${S} [data-testid="epitaxy-cds-model-selector"], ${S} [data-testid="epitaxy-cds-model-selector"] ~ *, ${S} .epitaxy-prompt [class*="auto-cols"] { opacity: 0.72; }
 
   /* More of the conversation: the row under the box (model, permissions, usage) goes inside it, at its right
-     end, while the box is empty; with words in it, they have the box to themselves. */
+     end beside Send (or Stop), while the box is empty; with words in it, they have the box to themselves. */
   ${S} .epitaxy-prompt > div { position: relative; }
   ${S} .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) {
-    position: absolute !important; z-index: 2; right: 8px; bottom: 10px; margin: 0 !important; padding: 0 !important; width: 330px !important; background: transparent !important;
+    position: absolute !important; z-index: 2; right: 44px; bottom: 10px; margin: 0 !important; padding: 0 !important; width: 330px !important; background: transparent !important;
   }
   ${S} .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) div { margin-block: 0 !important; }
-  ${S} .epitaxy-prompt:has([data-testid="code-prompt-stop"]) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { right: 76px; }
-  ${S} .epitaxy-prompt:not(:has([data-composer-placeholder])) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { visibility: hidden; }
+  /* (claude.ai keeps its placeholder in the page while there are words, only out of sight: the editor says which.) */
+  ${S} .epitaxy-prompt:not(:has([data-composer-placeholder])) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])),
+  ${S} .epitaxy-prompt:has([data-doc-empty="false"]) > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])),
+  ${S}[data-ad-next] .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { visibility: hidden !important; }
+  /* The message Claude suggests next, faint in the box (claudePage's suggested()): it alone, with the buttons that take it. */
+  ${S}[data-ad-next] [data-testid="code-prompt-trailing-controls"] button { visibility: hidden !important; }
+  ${S}[data-ad-next] [data-composer-placeholder]::before { content: none; }
+  ${S}[data-ad-next] .epitaxy-prompt [data-cds="ChatComposerOverlay"] > [aria-hidden="true"][id] { max-width: calc(100% - 270px); font-size: 15px; color: #A8A29A !important; }
+  ${S}[data-ad-next] .epitaxy-prompt > div::after {
+    content: 'A Send   \\2192  Edit   X Type'; white-space: pre; position: absolute; z-index: 2; right: 18px; bottom: 12px; font-size: 13.5px; line-height: 20px; color: #E8926E; pointer-events: none;
+  }
+  ${S}[data-ad-next="chip"] .epitaxy-prompt > div::after { content: 'A Send Ringed Answer   X Type'; }
   ${S} .tiles-shell { padding-bottom: 2px !important; }
 
   ${S} [data-testid="next-step-chip"] { min-height: 34px !important; border-radius: 9px !important; font-size: 14.5px !important; }

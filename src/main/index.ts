@@ -11,6 +11,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { liveEvents, registerEngineIpc } from './engine/bridge';
 import { chime, finishedSound, news, pickFinished, pingKind, type Heard, PingGate, setSoundDir, soundChoices } from './pings';
 import type { LiveStatus } from '../renderer/types';
+import { runLogin } from './claudeLogin';
+import { sshTo } from './remote';
+import { runTailLogin, setTailscaleDirs } from './tailscale';
 import { ancestors, canHandoff, listSteamGames, quitGame, runningAppIds, startHandoff, steamArt } from './steamGames';
 import { readBattery } from './battery';
 import { Beside, canBeside, realDeps } from './beside';
@@ -253,7 +256,7 @@ ipcMain.handle('steam:play', (_, appid: string, name: string) => {
   const h = canHandoff();
   if (!h.ok || !h.back || !h.backApp) return { ok: false, beside: false };
   const remote = store.get('remote', null) as { host?: string } | null;
-  startHandoff({ game: appid, back: h.back, backApp: h.backApp, host: remote?.host ?? null, pid: process.pid });
+  startHandoff({ game: appid, back: h.back, backApp: h.backApp, host: remote?.host ? sshTo(remote.host) : null, pid: process.pid });
   setTimeout(() => app.quit(), 400);
   return { ok: true, beside: false };
 });
@@ -291,8 +294,15 @@ ipcMain.handle('claude:open', (_, ref: string, name: string, b: Bounds, flip?: b
 ipcMain.handle('claude:engine-sign-in', (_, b: Bounds) => {
   const engine = locateEngine((store.get('enginePath', '') as string) || null, defaultLocateDeps(app.isPackaged ? null : app.getAppPath()));
   // Signed in: the Deck's Remote Control session started without a sign-in starts over (bridge.ts).
-  if (engine) page()?.signInEngine(engine.path, whole(b), (ok) => { if (ok) liveEvents.emit('signed-in'); });
+  if (engine) page()?.signIn((onUrl) => runLogin(engine.path, onUrl), whole(b), (ok) => { if (ok) liveEvents.emit('signed-in'); });
   else mainWindow?.webContents.send('claude:closed');
+});
+// Tailscale's, the same way. What went wrong, if anything, is for Settings to say (tailnet:problem).
+let tailProblem: string | null = null;
+ipcMain.handle('tailnet:problem', () => { const p = tailProblem; tailProblem = null; return p; });
+ipcMain.handle('tailnet:sign-in', (_, b: Bounds) => {
+  tailProblem = null;
+  page()?.signIn((onUrl) => runTailLogin(onUrl, (why) => { tailProblem = why; }), whole(b), () => { liveEvents.emit('tailnet'); });
 });
 ipcMain.on('claude:place', (_, b: Bounds) => claudePage?.place(whole(b)));
 // A new task on one of the pilot's computers, in a folder it offers over Remote Control.
@@ -558,6 +568,7 @@ ipcMain.handle('shell:run', async (_, { code, language }: { code: string; langua
 
 // ─── Claude Code engine IPC ───────────────────────────────────────────────────
 // Claude Code (through the Agent SDK) is the engine; see engine/bridge.ts for the channels.
+setTailscaleDirs(path.join(process.resourcesPath ?? '', 'tailscale'), path.join(app.getPath('userData'), 'tailscale'));
 const engine = registerEngineIpc(store, () => mainWindow);
 // The network came back (the renderer sees it first): same as waking.
 // Awake after a sleep or back online. How long it slept comes from a clock that ticks every second:

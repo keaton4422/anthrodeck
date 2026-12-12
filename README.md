@@ -272,13 +272,13 @@ hooks can only wait seconds. `ANTHRODECK_DEBUG=<file>` in its environment makes 
 
 ## Full live view over SSH (optional)
 
-Under **Settings → Advanced**, AnthroDeck can also reach one computer, like your Mac, over SSH, for
+AnthroDeck can also reach one computer, like your Mac, over SSH, for
 what Remote Control doesn't carry: each session's conversation streaming in word by word, and the
 computer's projects for starting new sessions:
 
 1. On the Mac, turn on **System Settings → General → Sharing → Remote Login**, and add the Deck's
    public key (`~/.ssh/id_ed25519.pub` on the Deck) to the Mac's `~/.ssh/authorized_keys`.
-2. On the Deck, **Settings → Advanced → Full live view over SSH**: enter `you@your-mac.local` and press **Save**.
+2. On the Deck, **Settings → Tailscale**: press **Connect** on the Mac, and enter your user name there.
 
 Home then switches between this device and the Mac (**Y**). On the Mac side you get:
 
@@ -302,8 +302,17 @@ Home then switches between this device and the Mac (**Y**). On the Mac side you 
 
 ### Taking the Deck out
 
+- **Tailscale.** With it, everything above works from any network, a phone's hotspot included. In
+  **Settings → Tailscale** press **Sign In**: Tailscale's page opens there. Nothing to install on the
+  Deck: AnthroDeck has Tailscale's own Linux build inside and runs it as your user, without root,
+  while it's open. It carries only AnthroDeck's own connections and accepts none. If the Deck already
+  runs Tailscale, that one is used instead. Your computers on the tailnet are listed: press
+  **Connect** on one, or keep the one you've set up; when its home address doesn't answer, SSH goes
+  over Tailscale by itself, and still checks that it's the same computer. (To switch a Tailscale you
+  installed yourself on or off from here, run `sudo tailscale set --operator=$USER` once.)
+
 - **Remote Control.** `your-mac.local` only works on the same network. When SSH can't reach the Mac
-  (a phone's hotspot, another Wi-Fi), the Deck reaches it through Anthropic's servers instead, the
+  (no Tailscale, on a phone's hotspot or another Wi-Fi), the Deck reaches it through Anthropic's servers instead, the
   way the Claude app on a phone does, with Claude Code's
   [Remote Control](https://code.claude.com/docs/en/remote-control): the Mac's sessions, following
   and messaging them, and their approvals keep working. Nothing to install: whenever the Deck reaches

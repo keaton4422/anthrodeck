@@ -9,6 +9,7 @@ import { LocalVoiceStatus, type EngineStatus, type RcStatus } from '../types';
 import { withGlyphs } from './Glyph';
 import { PairKeyPanel } from './PairKeyPanel';
 import { EnginePanel } from './EnginePanel';
+import { TailscalePanel } from './TailscalePanel';
 
 interface Props {
   // The controller drives Settings through this: App routes the D-pad and A here while it's open.
@@ -23,6 +24,7 @@ interface Props {
   // Sign in to claude.ai, to open sessions from any computer on their own page (ClaudePage).
   onClaudeSignIn: () => void;
   onEngineSignIn: () => void;           // Claude Code's own sign-in, on the claude.ai page
+  onTailscaleSignIn: () => void;        // Tailscale's, the same way
   onVoiceChanged: () => void;
   teachMode: boolean;
   onTeachModeChange: (v: boolean) => void;
@@ -46,6 +48,7 @@ export function SettingsPanel({
   hintsSlot,
   onClaudeSignIn,
   onEngineSignIn,
+  onTailscaleSignIn,
   onVoiceChanged,
   teachMode,
   onTeachModeChange,
@@ -294,6 +297,8 @@ export function SettingsPanel({
           </>)}
         </section>
 
+        <TailscalePanel onSignIn={onTailscaleSignIn} styles={{ label: labelStyle, lead: leadStyle, hint: hintStyle, button: linkBtn }} />
+
         <Divider />
 
         <button onClick={() => setAdvanced((a) => !a)} style={{ ...linkBtn, fontSize: 16, padding: '12px 14px' }}>
@@ -308,7 +313,7 @@ export function SettingsPanel({
               <section>
                 <label style={labelStyle}>Over SSH</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <p style={{ ...hintStyle, flex: 1 }}>{remoteSaved} is still set up over SSH. Remote Control brings its sessions here without it.</p>
+                  <p style={{ ...hintStyle, flex: 1 }}>{remoteSaved} is set up over SSH. Its sessions with Remote Control on show on Home without it.</p>
                   <button onClick={() => void forgetRemote()} style={linkBtn}>Forget It</button>
                 </div>
               </section>

@@ -42,6 +42,11 @@ jobs:
         if: matrix.platform == 'linux'
         run: tools/linux/build-whisper.sh
 
+      # Tailscale's own build ships inside the Linux app too (resources/tailscale).
+      - name: Fetch Tailscale
+        if: matrix.platform == 'linux'
+        run: tools/linux/fetch-tailscale.sh
+
       - run: npm ci
 
       # Never publish a build that doesn't typecheck or pass its tests, on either platform.

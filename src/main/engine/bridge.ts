@@ -28,9 +28,10 @@ import { detectDevPortFromOutput } from '../network';
 import { setDetectedDevPort } from '../previewServer';
 import { parseGitStatus, toProjects, toRestoredMessages, toSessionCards, type GitState } from '../sessions';
 import {
-  addressOf, defaultLabel, remoteExec, remotePython, setAddresses, sshProblem, LOCATE_CLAUDE_SH, LIST_SESSIONS_PY, READ_SESSION_PY, READ_FILE_PY,
+  addressCount, addressOf, defaultLabel, onTailnet, remoteExec, remotePython, setAddresses, sshProblem, LOCATE_CLAUDE_SH, LIST_SESSIONS_PY, READ_SESSION_PY, READ_FILE_PY,
   type RemoteTarget,
 } from '../remote';
+import { readTailnet, stopOwnTailscale, switchTailnet, tailRoute } from '../tailscale';
 import type { SDKSessionInfo, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { LiveLink, setupRelay, WATCH_PY, type LiveLinkStatus } from '../live';
 import { DeckRc, linkSpawner, setupHub, stopHub, type HubResult, type LinkSpawner } from '../rclink';
@@ -53,9 +54,23 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     const r = store.get('remote', null) as { host?: string; label?: string; away?: string | null } | null;
     return r?.host ? { host: r.host, label: r.label || defaultLabel(r.host), away: r.away || null } : null;
   };
-  // SSH tries the home address, then the away address (see Addresses in main/remote.ts).
-  const applyAddresses = () => { const t = remoteTarget(); if (t) setAddresses(t.host, t.away); };
-  applyAddresses();
+  // SSH tries the home address, then the away address: the one typed, else where Tailscale has that
+  // computer (see Addresses in main/remote.ts). Read again every minute, on waking and on coming
+  // online: Tailscale comes up some seconds after the Deck does, and can be turned on any time.
+  const applyAddresses = async () => {
+    const t = remoteTarget();
+    if (!t) return;
+    if (t.away) { setAddresses(t.host, t.away); return; }
+    const { route } = await tailRoute(t.host);
+    if (remoteTarget()?.host === t.host) setAddresses(t.host, remoteTarget()?.away, route);
+  };
+  void applyAddresses();
+  const tailWatch = setInterval(() => void applyAddresses(), 60_000);
+  // On now: go straight for SSH again. Off: a link over it is dead, find another way.
+  const tailChanged = () => applyAddresses().finally(() => { spawner?.preferSsh(); live?.reconnectNow(); });
+  ipcMain.handle('tailnet:get', async () => { await applyAddresses(); return readTailnet(); });
+  ipcMain.handle('tailnet:set', async (_e, on: boolean) => { const st = await switchTailnet(!!on); void tailChanged(); return st; });
+  liveEvents.on('tailnet', () => void tailChanged());
   // The open project's computer: null for this one, else the remote host.
   const projectHost = () => (store.get('projectHost', null) as string | null) || null;
   // Where Claude Code lives on each remote computer, found once per run.
@@ -234,7 +249,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     spawner?.stop();
     spawner = t ? linkSpawner({
       host: t.host, label: t.label, script: WATCH_PY,
-      addresses: () => (remoteTarget()?.away ? 2 : 1),
+      addresses: () => addressCount(t.host),
       rc: deckRc,
       onVia: () => { send('live:state', liveStatus()); send('rc:state', rcStatus()); },
     }) : null;
@@ -460,7 +475,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
 
   // The remote computer: what it's called, and a check that SSH, Claude Code and python3 all work.
   ipcMain.handle('remote:get', () => remoteTarget());
-  ipcMain.handle('remote:set', (_e, host: string | null, away?: string | null) => {
+  ipcMain.handle('remote:set', async (_e, host: string | null, away?: string | null) => {
     const h = host?.trim();
     if (!h) {
       store.set('remote', null);
@@ -471,7 +486,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     }
     remoteClaude.delete(h);
     store.set('remote', { host: h, label: defaultLabel(h), away: away?.trim() || null });
-    applyAddresses();
+    await applyAddresses();
     relink();
     live?.reconnectNow();
     return remoteTarget();
@@ -485,7 +500,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
       const v = await remoteExec(t.host, `${JSON.stringify(claudePath)} --version 2>&1 | head -1; python3 --version 2>&1`);
       const [version = '', python = ''] = v.stdout.trim().split('\n');
       if (!/python 3/i.test(python)) return { ok: false, claudePath, version, error: 'python3 isn\'t available on that computer (needed to list its sessions).' };
-      return { ok: true, claudePath, version, via: addressOf(t.host) };
+      return { ok: true, claudePath, version, via: addressOf(t.host), tailnet: onTailnet(t.host) };
     } catch (e) {
       return { ok: false, error: (e as Error).message };
     }
@@ -540,8 +555,7 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     // The Deck woke up or came back online: every link to the other computer reconnects now.
     reconnect(sleptMs = 0) {
       rcQuietAt = null;
-      spawner?.preferSsh();
-      live?.reconnectNow();
+      void applyAddresses().finally(() => { spawner?.preferSsh(); live?.reconnectNow(); });
       reconnectHeld();
       checkLinkAfterWake();
       send('app:wake', sleptMs);   // Home reads the sessions again now, not at its next turn
@@ -549,6 +563,8 @@ export function registerEngineIpc(store: Store, getWindow: () => BrowserWindow |
     shutdown() {
       if (wakeCheck) clearTimeout(wakeCheck);
       if (rcWatch) clearInterval(rcWatch);
+      clearInterval(tailWatch);
+      stopOwnTailscale();
       cancelAllPrompts();
       live?.stop();
       spawner?.stop();

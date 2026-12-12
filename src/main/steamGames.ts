@@ -166,13 +166,13 @@ if not os.path.exists(CHIME):
         w.writeframes(frames)
 def chime(): subprocess.run(['pw-play', CHIME], capture_output=True)
 
-# What the other computer's sessions are doing, over SSH (at home; away, nothing to hear). The
+# What the other computer's sessions are doing, over SSH (where it last got through: at home, or on the tailnet). The
 # script goes on stdin: as an argument the remote shell would have to keep its line breaks intact.
 SNAP = ${JSON.stringify(SNAP_PY)}
 def snapshot():
     if not P.get('host'): return None
     try:
-        r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', P['host'], 'python3', '-'],
+        r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', *P['host'], 'python3', '-'],
                            input=SNAP, capture_output=True, text=True, timeout=20)
         return json.loads(r.stdout) if r.returncode == 0 else None
     except Exception: return None
@@ -206,8 +206,9 @@ for _ in range(12):
     time.sleep(1)
 `;
 
-// `back` is AnthroDeck's Steam game id (to launch it again), `backApp` its app id (to see it running).
-export interface HandoffOpts { game: string; back: string; backApp: string; host: string | null; pid: number }
+// `back` is AnthroDeck's Steam game id (to launch it again), `backApp` its app id (to see it running), `host` the
+// other computer, as SSH's arguments (sshTo in main/remote.ts).
+export interface HandoffOpts { game: string; back: string; backApp: string; host: string[] | null; pid: number }
 
 // Starts the hand-off helper as a user service (so it outlives AnthroDeck); the caller then quits.
 export function startHandoff(o: HandoffOpts): void {

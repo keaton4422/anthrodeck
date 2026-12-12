@@ -1098,6 +1098,7 @@ export default function App() {
           onClose={() => setShowSettings(false)}
           onClaudeSignIn={() => { setShowSettings(false); setRcOpen({ ref: '', name: 'Sign in to claude.ai', status: 'idle' }); }}
           onEngineSignIn={() => { setShowSettings(false); setRcOpen({ ref: '', name: 'Sign in to Claude', status: 'idle', engine: true }); }}
+          onTailscaleSignIn={() => { setShowSettings(false); setRcOpen({ ref: '', name: 'Sign in to Tailscale', status: 'idle', tailnet: true }); }}
           onVoiceChanged={() => setVoiceCheck((n) => n + 1)}
           teachMode={teachMode}
           onTeachModeChange={setTeachMode}

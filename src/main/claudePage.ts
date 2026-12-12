@@ -272,10 +272,13 @@ const FOCUS_BOX_JS = `(() => {
 // What it can't do in the page it reports on the console, where main reads it: B (back), X (type),
 // A with nothing ringed, and the right stick's scrolling.
 export const PAD_MARK = '__anthrodeck_pad:';
+// The message Claude suggests next: the one thing over the box that the box names as its description (the hint there
+// has no id). claude.ai has written it with and without a `dir`.
+export const SUGGESTED = '.epitaxy-prompt [data-cds="ChatComposerOverlay"] > [aria-hidden="true"][id]';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
-  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', path = location.pathname, hint = '';
+  let held = {}, since = {}, wheel = 0, last = 0, had = false, lit = null, seen = 0, denied = null, acts = 0, auto = false, autoAt = 0, offered = '', path = location.pathname, hint = '', nextSays = '', nextAt = 0;
   const tell = (what) => console.log('${PAD_MARK}' + what);
   // Done typing (sent, or left the box): main gives the page its full height back.
   const BOXES = 'textarea, [contenteditable="true"], input';
@@ -318,6 +321,27 @@ export const PAD_JS = `(() => {
     const top = pane ? pane.getBoundingClientRect().top + 4 : 0;
     return all.filter((e) => option(e) || (!e.closest('[data-testid="transcript-rows"]') && e.getBoundingClientRect().top >= top));
   };
+  // The message Claude suggests next, which claude.ai writes faintly in the empty box and puts there for real on
+  // Tab (or the right arrow). It says which element that is as the box's description.
+  const suggested = () => {
+    const b = box();
+    if (!b || boxText() || openMenu()) return '';
+    const e = (b.getAttribute('aria-describedby') || '').split(' ').map((id) => id && document.getElementById(id)).find((x) => x && x.matches('${SUGGESTED}'));
+    return e ? e.textContent.trim() : '';
+  };
+  // Take it: into the box, then sent, or left there for the pilot to change.
+  const take = (then) => {
+    const b = box(), mine = ++acts;
+    b.focus();
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, bubbles: true, cancelable: true }));
+    let looks = 0;
+    const look = () => {
+      if (mine !== acts) return;
+      if (boxText()) { if (then === 'send') send(); else tell('X'); return; }
+      if (++looks < 20) setTimeout(look, 50);
+    };
+    setTimeout(look, 50);
+  };
   // Claude's suggested answers: the first is ringed by itself when they come up in sight, so A sends it
   // at once, and the box says so. That ring (auto) keeps out of the way: up and down still scroll, words
   // in the box go first, and it's not for a press already on its way when it came up.
@@ -329,6 +353,10 @@ export const PAD_JS = `(() => {
       offered = key; light(chips[0]); auto = true; autoAt = t;
     }
     const says = lit && lit.isConnected && lit.matches(CHIP) && usable(lit) && !boxText() ? label(lit) : '';
+    const next = window.__adTyping || held.talk ? '' : suggested();
+    if (next !== nextSays) { nextSays = next; nextAt = t; }
+    const keys = !next ? '' : says ? 'chip' : 'free';
+    if ((document.documentElement.dataset.adNext || '') !== keys) { if (keys) document.documentElement.dataset.adNext = keys; else delete document.documentElement.dataset.adNext; }
     if (says !== hint) {
       hint = says;
       const st = document.documentElement.style;
@@ -362,6 +390,7 @@ export const PAD_JS = `(() => {
     const vertical = dir === 'up' || dir === 'down';
     const all = controls();
     const on = lit && lit.isConnected && all.includes(lit);
+    if (dir === 'right' && !on && !approval() && suggested()) { take('edit'); return; }
     const asked = openMenu() ? [] : all.filter((e) => e.matches(ANSWER));
     if (vertical && (!on || auto) && !openMenu() && !asked.some(cardOf)) { if (!auto) light(null); tell('scroll:' + (dir === 'up' ? -240 : 240)); return; }
     const from = on ? centre(lit)
@@ -476,7 +505,11 @@ export const PAD_JS = `(() => {
   const press = () => {
     if (auto && lit && lit.isConnected && !boxText() && usable(lit) && performance.now() - autoAt < SOON) return;
     // Words in the box: A sends them. An empty one: A starts typing.
-    if (!lit || !lit.isConnected || (auto && (boxText() || !usable(lit)))) { light(null); if (boxText()) send(); else tell('A'); return; }
+    if (!lit || !lit.isConnected || (auto && (boxText() || !usable(lit)))) { light(null); if (boxText()) send();
+      else if (suggested()) { if (nextSays && performance.now() - nextAt >= SOON) take('send'); }
+      else tell('A');
+      return;
+    }
     if (lit.matches(BOX)) { if (lit === box() && boxText()) { send(); return; } lit.focus(); tell(lit === box() ? 'X' : 'type'); return; }
     const e = lit;
     if (e.matches('[data-question-answer]') && cardOf(e)) { answer(e); return; }
@@ -505,7 +538,7 @@ export const PAD_JS = `(() => {
       if (lit && !lit.isConnected) { if (lit.matches(CHIP)) offered = ''; light(null); }
       offer(t);
     }
-    if (has && !had) { autoAt = t; if (!(lit && lit.isConnected)) offered = ''; }   // just come (back) to this page: the same wait, and the answers offered afresh
+    if (has && !had) { autoAt = nextAt = t; if (!(lit && lit.isConnected)) offered = ''; }   // just come (back) to this page: the same wait, and the answers offered afresh
     if (pad && has) {
       // Just got the pad back (from a card, or AnthroDeck): a button still held isn't a press here.
       for (const [i, name] of [[0, 'A'], [1, 'B'], [2, 'X'], [4, 'L1'], [5, 'R1'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']]) {
@@ -626,7 +659,7 @@ export interface ClaudePageDeps {
 }
 
 // What the page is open for: a session (found by name once signed in), signing in to claude.ai
-// alone (null), or Claude Code's own sign-in ('engine', main/claudeLogin.ts).
+// alone (null), or another sign-in ('engine': Claude Code's own, or Tailscale's).
 type Target = { ref: string; name: string; found: boolean } | { env: string; picked: boolean } | null | 'engine';
 
 export class ClaudePage {
@@ -846,15 +879,15 @@ export class ClaudePage {
     if (!v.webContents.isDestroyed()) v.webContents.close();
   }
 
-  // Claude Code's own sign-in, on this page instead of a browser; back to the interface once it's
-  // done, signed in or not.
-  signInEngine(bin: string, space: Rectangle, onDone?: (ok: boolean) => void): void {
+  // Another sign-in, on this page instead of a browser: Claude Code's own (main/claudeLogin.ts) or
+  // Tailscale's (main/tailscale.ts). Back to the interface once it's done, signed in or not.
+  signIn(start: (onUrl: (url: string) => void) => Login, space: Rectangle, onDone?: (ok: boolean) => void): void {
     this.park();
     const view = this.show(space);
     this.target = 'engine';
     void view.webContents.loadURL('about:blank').catch(() => {});
     view.webContents.focus();
-    const run = runLogin(bin, (url) => { if (this.login === run) void view.webContents.loadURL(url).catch(() => {}); });
+    const run = start((url) => { if (this.login === run) void view.webContents.loadURL(url).catch(() => {}); });
     this.login = run;
     void run.done.then((ok) => {
       onDone?.(ok);

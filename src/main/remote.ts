@@ -18,11 +18,27 @@ export interface RemoteTarget {
 // ─── Addresses ────────────────────────────────────────────────────────────────────────────────
 // A remote computer can have two addresses: its name at home ("Admin@MacBook-Pro.local", which
 // only resolves on the same network) and an away address that works from anywhere, like a
-// Tailscale name. The computer is always known by its home address (`host` everywhere); SSH goes
+// Tailscale name: one the pilot typed, or the one AnthroDeck found itself. The computer is always known by its home address (`host` everywhere); SSH goes
 // to whichever address last worked, and when that one can't be reached, the next is tried.
 
-interface Addresses { list: string[]; at: number; misses: number }
+interface Address { to: string; opts: string[] }
+interface Addresses { list: Address[]; at: number; misses: number }
 const addresses = new Map<string, Addresses>();
+
+// Where a computer is on the tailnet (main/tailscale.ts). SSH still goes to `host`, with its user,
+// port and key from ~/.ssh/config, only at this IP; and the key has to be the one known for it at
+// home (or is kept from now on, if there's none yet: the tailnet has already checked the machine).
+// `proxy`: the tailscale command, quoted for a shell, when this device has no way there of its own.
+// `only`: the saved address is itself the tailnet's, so there's no other to try.
+export interface TailRoute { ip: string; keyName: string; proxy: string | null; only: boolean }
+
+function tailAddress(host: string, t: TailRoute): Address {
+  return {
+    to: host,
+    opts: ['-o', `HostName=${t.ip}`, '-o', `HostKeyAlias=${t.keyName}`, '-o', 'StrictHostKeyChecking=accept-new',
+      ...(t.proxy ? ['-o', `ProxyCommand=${t.proxy} nc %h %p`] : [])],
+  };
+}
 
 // An away address without a user ("mac.tail1234.ts.net") logs in as the same user as at home.
 export function withUser(home: string, away: string): string {
@@ -30,19 +46,35 @@ export function withUser(home: string, away: string): string {
   return user && !away.includes('@') ? `${user}@${away}` : away;
 }
 
-export function setAddresses(host: string, away?: string | null): void {
-  const alt = away?.trim() ? withUser(host, away.trim()) : null;
-  if (!alt || alt === host) { addresses.delete(host); return; }
+// The away address the pilot typed wins over the one found on the tailnet.
+export function setAddresses(host: string, away?: string | null, tail?: TailRoute | null): void {
+  const typed = away?.trim() ? withUser(host, away.trim()) : null;
+  const alt: Address | null = typed && typed !== host ? { to: typed, opts: [] } : tail ? tailAddress(host, tail) : null;
+  if (!alt) { addresses.delete(host); return; }
   const prev = addresses.get(host);
-  const list = [host, alt];
-  addresses.set(host, { list, at: prev ? Math.max(0, list.indexOf(prev.list[prev.at])) : 0, misses: 0 });
+  const list = !typed && tail?.only ? [alt] : [{ to: host, opts: [] }, alt];
+  // Read again and the same: keep going where it was.
+  if (prev && JSON.stringify(prev.list) === JSON.stringify(list)) return;
+  addresses.set(host, { list, at: 0, misses: 0 });
 }
 
-// Where SSH should go for this computer right now.
-export function addressOf(host: string): string {
+const current = (host: string): Address => {
   const a = addresses.get(host);
-  return a ? a.list[a.at] : host;
+  return a ? a.list[a.at] : { to: host, opts: [] };
+};
+
+export const addressCount = (host: string): number => addresses.get(host)?.list.length ?? 1;
+
+// Where SSH should go for this computer right now, as the arguments that take it there.
+export function sshTo(host: string): string[] {
+  const c = current(host);
+  return [...c.opts, c.to];
 }
+
+// The same, to show.
+export const addressOf = (host: string): string => current(host).to;
+
+export const onTailnet = (host: string): boolean => current(host).opts.length > 0;
 
 // The current address worked.
 export function addressWorked(host: string): void {
@@ -68,7 +100,7 @@ export function unreachable(stderr: string): boolean {
 // "Admin@MacBook-Pro.local" -> "MacBook-Pro"
 export function defaultLabel(host: string): string {
   const h = host.split('@').pop() ?? host;
-  return h.replace(/\.local$/i, '') || host;
+  return h.replace(/\.local$|\.[\w-]+\.ts\.net$/i, '') || host;
 }
 
 // Single-quote for a POSIX shell.
@@ -83,7 +115,7 @@ export function sshArgs(host: string, remoteCommand: string): string[] {
     '-o', 'ConnectTimeout=8',
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=3',
-    addressOf(host),
+    ...sshTo(host),
     remoteCommand,
   ];
 }
