@@ -18,7 +18,8 @@ import { Glyph } from './Glyph';
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 // Moments drawn behind the dark before the clock starts, so every plate is on the graphics chip by then: on the
-// Deck the first draw of them all held the scene up for half a second and more. Then until frames come steadily.
+// Deck the first draw of them all held the scene up for half a second and more. Frames come steadily while the chip
+// is still behind, so each moment is also read back (one pixel), which waits for it. Then until frames are steady.
 const WARM = [300, 900, 1450, 1700, 2000, 2300, 2500, 2650], STEADY_MS = 30, WARM_MOST_MS = 1800;
 const LAST = 'anthrodeck.startup.last', ONLY = 'anthrodeck.startup.only';
 
@@ -115,6 +116,11 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
     let homeAt: DOMMatrix | null = null;
     seeThrough(g, (m) => { homeAt = m; });
     page.style.transformOrigin = '0 0';
+    page.style.willChange = 'transform';      // on a layer of its own: drawn once, then only moved
+    const still = () => { page.style.transform = ''; page.style.willChange = ''; };
+    const one = document.createElement('canvas'); one.width = one.height = 1;
+    const speck = one.getContext('2d', { willReadFrequently: true });
+    const settle = () => { if (speck) { speck.drawImage(g.canvas, 0, 0, 1, 1, 0, 0, 1, 1); speck.getImageData(0, 0, 1, 1); } };
     // The stage covers the window, centred; the page fills it. Canvas pixels to window pixels, and back.
     let toWin = new DOMMatrix();
     const fit = () => {
@@ -133,7 +139,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
       Object.assign((window as unknown as { __startUp: object }).__startUp, { frames: cost.length, drawMs: avg(cost), worstDrawMs: worst(cost), gapMs: avg(gaps), worstGapMs: worst(gaps.slice(1)) });
     };
     let raf = 0, over = false, held = true, broken = false;      // a button still down from waking the Deck isn't a press
-    const finish = () => { if (!over) { over = true; page.style.transform = ''; report(); done.current(); } };
+    const finish = () => { if (!over) { over = true; still(); report(); done.current(); } };
     const onKey = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') finish(); };
     window.addEventListener('keydown', onKey, true);
     const loop = (now: number) => {
@@ -150,7 +156,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
         if (warm < WARM.length && painted.current?.state) {
           g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1280, 800); g.save();
           try { scene.frame(g, sceneFrame(WARM[warm], 0), painted.current.state); } catch { /* the real run says so */ }
-          g.restore(); warm++; return;
+          g.restore(); settle(); warm++; return;
         }
         steady = gap < STEADY_MS ? steady + 1 : 0;
         if (steady < 2 && now - from < WARM_MOST_MS) return;
@@ -177,7 +183,7 @@ export function StartUp({ sessions, ready, sleptMs, sound, haptics, onDone }: Pr
       if (!same(next, shown.current)) { shown.current = next; setUi(next); }
     };
     raf = requestAnimationFrame(loop);
-    return () => { over = true; cancelAnimationFrame(raf); page.style.transform = ''; window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', fit); };
+    return () => { over = true; cancelAnimationFrame(raf); still(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', fit); };
   }, [calm, scene]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const thrown = ui.bars + (ui.ready ? 1 : 0);     // beats over, 0 to 3
