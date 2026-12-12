@@ -272,7 +272,9 @@ const FOCUS_BOX_JS = `(() => {
 // What it can't do in the page it reports on the console, where main reads it: B (back), X (type),
 // A with nothing ringed, and the right stick's scrolling.
 export const PAD_MARK = '__anthrodeck_pad:';
-export const SUGGESTED = '.epitaxy-prompt [aria-hidden="true"][id][dir]';
+// The message Claude suggests next: the one thing over the box that the box names as its description (the hint there
+// has no id). claude.ai has written it with and without a `dir`.
+export const SUGGESTED = '.epitaxy-prompt [data-cds="ChatComposerOverlay"] > [aria-hidden="true"][id]';
 export const PAD_JS = `(() => {
   if (window.__anthrodeckPad) return;
   window.__anthrodeckPad = true;
@@ -324,8 +326,8 @@ export const PAD_JS = `(() => {
   const suggested = () => {
     const b = box();
     if (!b || boxText() || openMenu()) return '';
-    const e = document.getElementById((b.getAttribute('aria-describedby') || '').split(' ').pop()) || document.querySelector('${SUGGESTED}');
-    return e && e.matches('${SUGGESTED}') ? e.textContent.trim() : '';
+    const e = (b.getAttribute('aria-describedby') || '').split(' ').map((id) => id && document.getElementById(id)).find((x) => x && x.matches('${SUGGESTED}'));
+    return e ? e.textContent.trim() : '';
   };
   // Take it: into the box, then sent, or left there for the pilot to change.
   const take = (then) => {

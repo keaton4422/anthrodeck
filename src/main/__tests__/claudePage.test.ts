@@ -61,6 +61,7 @@ describe('the controller script in the page', () => {
   it('is JavaScript the page can run, with its Deny pattern and line split intact', async () => {
     const { PAD_JS } = await import('../claudePage');
     expect(() => new Function(PAD_JS)).not.toThrow();
+    expect(PAD_JS).not.toContain('[id][dir]');   // claude.ai dropped the dir in December 2026
     expect(PAD_JS).toContain(String.raw`/^(Deny|Reject|Decline)\b/`);
     expect(PAD_JS).toContain(String.raw`split('\n')`);
   });

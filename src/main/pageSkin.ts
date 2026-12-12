@@ -61,7 +61,7 @@ export const SKIN_CSS = `
   ${S}[data-ad-next] .epitaxy-prompt > div > div:has([data-testid="epitaxy-cds-model-selector"]):not(:has([data-testid="code-prompt-input"])) { visibility: hidden !important; }
   /* The message Claude suggests next, faint in the box (claudePage's suggested()): it alone, with the buttons that take it. */
   ${S}[data-ad-next] [data-composer-placeholder]::before { content: none; }
-  ${S}[data-ad-next] .epitaxy-prompt [aria-hidden="true"][id][dir] { max-width: calc(100% - 270px); font-size: 15px; color: #A8A29A !important; }
+  ${S}[data-ad-next] .epitaxy-prompt [data-cds="ChatComposerOverlay"] > [aria-hidden="true"][id] { max-width: calc(100% - 270px); font-size: 15px; color: #A8A29A !important; }
   ${S}[data-ad-next] .epitaxy-prompt > div::after {
     content: 'A Send   \\2192  Edit   X Type'; white-space: pre; position: absolute; right: 18px; bottom: 16px; font-size: 13.5px; line-height: 20px; color: #E8926E; pointer-events: none;
   }
